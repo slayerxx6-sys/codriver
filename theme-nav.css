@@ -1,0 +1,130 @@
+/* Codriver navigation-screen theme (visual only).
+   Loaded after the built-in styles in index.html. Delete the <link> to theme-nav.css to go back to the old look.
+   No ids, classes or behaviour are changed here, only how the existing elements look. */
+
+/* ---------- palette ---------- */
+#top, #then, #speed, #evadeBtn, #recenter, #bottom {
+  --nv-glass: rgba(9, 15, 30, .88);
+  --nv-edge: rgba(110, 150, 220, .20);
+  --nv-ink: #eef3fb;
+  --nv-dim: #8a97ad;
+  --nv-blue: #2f7bff;
+  --nv-sky: #5aa2ff;
+  --nv-green: #4ade80;
+}
+
+/* dark navy vignette over the map, top and bottom (never blocks touches) */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(180deg, rgba(4, 9, 20, .70) 0%, rgba(4, 9, 20, 0) 26%, rgba(4, 9, 20, 0) 60%, rgba(4, 9, 20, .82) 100%);
+}
+
+/* glass panels */
+.card {
+  background: var(--nv-glass);
+  border: 1px solid var(--nv-edge);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .04);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+}
+
+/* ---------- top instruction panel ---------- */
+#top {
+  left: 14px; right: 14px; top: calc(12px + var(--safe-t));
+  min-height: 112px; padding: 18px 22px 18px 16px; gap: 16px; border-radius: 26px;
+}
+#top svg { width: 72px; height: 72px; filter: drop-shadow(0 0 14px rgba(47, 123, 255, .55)); }
+#tArrow path { fill: url(#nvArrowGrad); }
+#tArrow circle { stroke: url(#nvArrowGrad); }
+#tDist { font-size: 34px; font-weight: 700; letter-spacing: -.02em; color: var(--nv-ink); }
+#tVerb { font-size: 18px; color: #c3cddd; margin-top: 4px; }
+#tRoad { font-size: 22px; font-weight: 600; color: var(--nv-sky); letter-spacing: -.01em; }
+#then {
+  left: 34px; border-radius: 0 0 14px 14px; padding: 8px 14px 7px;
+  background: rgba(27, 92, 255, .92); color: #fff; font-weight: 600;
+  box-shadow: 0 8px 20px rgba(27, 92, 255, .35);
+}
+#then svg { width: 20px; height: 20px; }
+#then svg path { fill: #fff; }
+
+/* ---------- speedometer (top left, limit badge on its shoulder) ---------- */
+#speed {
+  display: block; width: 116px; height: 116px;
+  top: calc(14px + var(--safe-t)); bottom: auto; left: 14px;
+}
+body.nav #speed { top: calc(176px + var(--safe-t)); }
+#spdBox {
+  position: relative; width: 116px; height: 116px; border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, rgba(22, 32, 58, .96), rgba(7, 12, 26, .96) 70%);
+}
+#spdBox::before { /* glowing ring: green normally, red when over the limit */
+  content: ""; position: absolute; inset: 4px; border-radius: 50%; padding: 6px;
+  background: conic-gradient(from 210deg, #4ade80, #22c55e 45%, #4ade80 75%, #86efac);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  filter: drop-shadow(0 0 6px rgba(74, 222, 128, .55)); pointer-events: none;
+}
+#speed.over #spdBox { background: radial-gradient(circle at 50% 35%, rgba(70, 14, 22, .96), rgba(30, 6, 10, .96) 70%); border-color: rgba(255, 59, 74, .5); }
+#speed.over #spdBox::before { background: conic-gradient(#ff3b4a, #ff6b77, #ff3b4a); filter: drop-shadow(0 0 8px rgba(255, 59, 74, .7)); }
+#spd { font-size: 42px; font-weight: 600; letter-spacing: -.03em; color: var(--nv-ink); }
+#spdUnit { font-size: 13px; color: #c3cddd; margin-top: 3px; }
+#speed.over #spd { color: #fff; }
+#limit {
+  position: absolute; right: -14px; top: -10px;
+  width: 56px; height: 56px; border-width: 6px; border-color: #e0202e;
+  font-size: 20px; font-weight: 800; letter-spacing: -.03em;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .55);
+}
+
+/* ---------- right side buttons ---------- */
+#evadeBtn {
+  right: 14px; bottom: calc(98px + var(--safe-b));
+  height: 56px; padding: 0 20px 0 16px; border-radius: 999px;
+  font-size: 16px; font-weight: 600; color: #ff8a94;
+  border-color: rgba(255, 59, 74, .35);
+}
+#evadeBtn svg { width: 22px; height: 22px; }
+body.nav #evadeBtn { bottom: calc(158px + var(--safe-b)); }
+#recenter { right: 14px; bottom: calc(166px + var(--safe-b)); width: 56px; height: 56px; }
+body.nav #recenter { bottom: calc(226px + var(--safe-b)); }
+#recenter svg path { fill: var(--nv-sky); }
+
+/* ---------- bottom: search (idle) and arrival panel (driving) ---------- */
+#bottom { left: 14px; right: 14px; bottom: calc(14px + var(--safe-b)); gap: 10px; }
+#searchBar { height: 68px; border-radius: 24px; font-size: 18px; color: #a9b4c6; }
+#searchBar svg { color: var(--nv-sky); }
+#gear { width: 68px; height: 68px; border-radius: 24px; color: #c3cddd; }
+#trip {
+  height: auto; min-height: 118px; border-radius: 26px;
+  padding: 18px 16px 18px 24px; gap: 10px; align-items: center;
+}
+#tripBig { font-size: 36px; font-weight: 700; letter-spacing: -.02em; color: var(--nv-ink); white-space: nowrap; }
+#tripSub { font-size: 18px; color: #a9b4c6; margin-top: 4px; }
+#tripMain::after { content: "Arrival"; display: block; font-size: 15px; color: var(--nv-dim); margin-top: 2px; }
+#prefBtn {
+  height: 48px; padding: 0 16px; border-radius: 16px;
+  background: rgba(255, 255, 255, .06); border: 1px solid var(--nv-edge);
+  font-size: 15px; font-weight: 600; color: #cfe0ff;
+}
+#endBtn { width: 56px; height: 56px; border-radius: 18px; background: rgba(255, 59, 74, .14); border: 1px solid rgba(255, 59, 74, .3); color: #ff6b77; }
+
+/* ---------- map markers ---------- */
+.me, .me svg { width: 56px; height: 56px; }
+.me svg { filter: drop-shadow(0 0 12px rgba(47, 123, 255, .85)) drop-shadow(0 6px 10px rgba(0, 0, 0, .6)); }
+.me svg circle { fill: #1f5fff; stroke: #dbe8ff; }
+.dest { background: var(--nv-sky, #5aa2ff); border-color: #fff; box-shadow: 0 0 0 8px rgba(90, 162, 255, .25), 0 0 18px rgba(90, 162, 255, .6); }
+
+/* short screens: keep everything on screen */
+@media (max-height: 740px) {
+  #top { min-height: 96px; padding: 14px 18px 14px 14px; }
+  #top svg { width: 58px; height: 58px; }
+  #tDist { font-size: 28px; } #tRoad { font-size: 19px; } #tVerb { font-size: 15px; }
+  #speed, #spdBox { width: 96px; height: 96px; }
+  #spd { font-size: 34px; }
+  #limit { width: 46px; height: 46px; font-size: 16px; border-width: 5px; right: -10px; top: -8px; }
+  body.nav #speed { top: calc(150px + var(--safe-t)); }
+  #trip { min-height: 100px; padding: 14px 12px 14px 20px; }
+  #tripBig { font-size: 30px; } #tripSub { font-size: 15px; }
+  body.nav #evadeBtn { bottom: calc(128px + var(--safe-b)); }
+  body.nav #recenter { bottom: calc(194px + var(--safe-b)); }
+}
