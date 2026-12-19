@@ -121,7 +121,7 @@ let limit = null, roadName = '', overSince = 0, lastOverWarn = 0;
 let nav = null; // {route, dest, k, said, off, lastReroute, s}
 
 /* ---------- position pipeline ---------- */
-const meHTML = '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="#3b82f6" stroke="#fff" stroke-width="3"/><path d="M20 10l7 17-7-4-7 4z" fill="#fff"/></svg>';
+const meHTML = '<img src="icons/arrow.png" alt="" draggable="false">';
 function onFix(lat, lon, spd, hdg, acc, fromSim) {
   if (sim && !fromSim) return;
   const now = Date.now(), p = [lat, lon];

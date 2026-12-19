@@ -110,9 +110,8 @@ body.nav #recenter { bottom: calc(142px + var(--safe-b)); }
 body.nav .maplibregl-ctrl-bottom-left { bottom: calc(84px + var(--safe-b)) !important; }
 
 /* ---------- map markers ---------- */
-.me, .me svg { width: 56px; height: 56px; }
-.me svg { filter: drop-shadow(0 0 12px rgba(47, 123, 255, .85)) drop-shadow(0 6px 10px rgba(0, 0, 0, .6)); }
-.me svg circle { fill: #1f5fff; stroke: #dbe8ff; }
+.me, .me img { width: 46px; height: 46px; }
+.me img { display: block; pointer-events: none; -webkit-user-drag: none; filter: drop-shadow(0 0 8px rgba(47, 123, 255, .7)) drop-shadow(0 4px 6px rgba(0, 0, 0, .55)); }
 .dest { background: var(--nv-sky, #5aa2ff); border-color: #fff; box-shadow: 0 0 0 8px rgba(90, 162, 255, .25), 0 0 18px rgba(90, 162, 255, .6); }
 
 /* short screens: keep everything on screen */
