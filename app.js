@@ -59,6 +59,7 @@ function initMap() {
   map.on('dragstart', userMove); map.on('rotatestart', userMove);
   map.touchZoomRotate.disableRotation(); // two-finger pinch only zooms, so it never knocks the map off follow mode
   map.on('zoomstart', e => { if (e.originalEvent) userZooming = true; });
+  map.on('zoom', e => { if (e.originalEvent && S.tilt) map.setPitch(pitchFor(map.getZoom(), 66)); }); // pinch out: flattens to a top-down view
   map.on('zoomend', e => { if (e.originalEvent) { zoomAdj = Math.max(-4, Math.min(2, map.getZoom() - autoZoom)); camZ = map.getZoom(); } userZooming = false; });
 }
 const ROAD = '#24375c'; // one colour for every street
@@ -171,14 +172,17 @@ function onFix(lat, lon, spd, hdg, acc, fromSim) {
   if (nav) navTick(acc); else { renderIdle(); freeCornerTick(); }
   updateAhead();
 }
+// tilt only when zoomed in: fully tilted from zoom 16.5, flat top-down view by zoom 14
+const pitchFor = (z, full) => z >= 16.5 ? full : z <= 14 ? 0 : full * (z - 14) / 2.5;
 let zoomAdj = 0, autoZoom = 17.5; // pinch zoom is remembered on top of the automatic speed-based zoom
 function camTarget() {
   const kmh = speedMs * 3.6, tilt = S.tilt;
   autoZoom = kmh < 25 ? 19.4 : kmh < 50 ? 19 : kmh < 80 ? 18.6 : 18; // very close-in, steeply tilted: the road ahead fills the screen
   const fast = Math.min(1, kmh / 100);                                   // look further down the road the faster you go
   const wind = roadAhead ? Math.min(1, Math.max(0, (roadAhead.twist - 60) / 420)) : 0; // 0 = straight, 1 = very winding
-  return { zoom: Math.max(13, Math.min(21, autoZoom + zoomAdj - 1.1 * wind + fitAdj)), // winding: pull out to show the next few bends
-    pitch: tilt ? 68 - 9 * wind : 0,                                     // straight: flatter, longer view; winding: more overhead to read the shape
+  const zoom = Math.max(13, Math.min(21, autoZoom + zoomAdj - 1.1 * wind + fitAdj)); // winding: pull out to show the next few bends
+  return { zoom,
+    pitch: tilt ? pitchFor(zoom, 68 - 9 * wind) : 0,                                     // straight: flatter, longer view; winding: more overhead to read the shape
     tilt, top: tilt ? Math.round(window.innerHeight * (0.30 + 0.08 * fast + 0.04 * (1 - wind))) : 0, bottom: tilt ? 0 : 160 };
 }
 // one-off camera moves (start/end route, re-centre, settings): a short eased move
@@ -559,8 +563,8 @@ async function osrmVia(from, wps) {
 let evadeBusy = false;
 // one candidate: block the area behind you (shrinking the block if the roads don't allow it), fall back to OSRM
 async function evadeCandidate(from, hdg, wps) {
-  const dir = hdg != null ? hdg : C.bearing(from, wps[1]);           // standing still: "behind" = opposite the way the escape heads
-  for (const rad of [1100, 600, 0]) {
+  const dir = hdg != null ? hdg : C.bearing(from, wps[Math.min(1, wps.length - 1)]); // standing still: "behind" = opposite the way the escape heads
+  for (const rad of [1000, 0]) {
     try { return await valhallaVia(from, wps, rad ? C.wedgePolygon(from, dir, rad, 60) : null); } catch (e) {}
   }
   return osrmVia(from, wps);
@@ -572,17 +576,25 @@ async function evade(cont) {
   const origin = cont === true && nav && nav.evade && nav.dest.origin ? nav.dest.origin : here;
   const wasSim = !!sim;
   if (cont !== true) { closeSheets(); toast('Finding a way out…'); }
+  // Try weaving routes first; in sparse road networks fall back to fewer turn points, then a single far point
+  // (the router then just uses the real roads). A route that goes back and forth is never accepted.
   let best = null, bestScore = null;
-  for (let round = 0; round < 2 && !(bestScore && bestScore.ok); round++) {
-    const tries = await Promise.allSettled([0, 1, 2].map(() => evadeCandidate(here, hdg, C.evadeWaypoints(here, hdg, Math.random, origin))));
-    for (const t of tries) {
-      if (t.status !== 'fulfilled') continue;
-      const sc = C.evadeScore(t.value, origin, here);
-      if (!bestScore || (sc.ok && !bestScore.ok) || (sc.ok === bestScore.ok && sc.score > bestScore.score)) { best = t.value; bestScore = sc; }
-    }
+  const consider = (route, wps) => {
+    const sc = C.evadeScore(route, origin, here, wps);
+    const rank = sc.ok ? 2 : sc.sane ? 1 : 0, bestRank = bestScore ? (bestScore.ok ? 2 : bestScore.sane ? 1 : 0) : -1;
+    if (rank > bestRank || (rank === bestRank && sc.score > bestScore.score)) { best = route; bestScore = sc; }
+  };
+  for (const [count, n] of [[5, 3], [3, 2], [1, 2]]) {
+    const plans = Array.from({ length: n }, () => C.evadeWaypoints(here, hdg, Math.random, origin, count));
+    const tries = await Promise.allSettled(plans.map(w => evadeCandidate(here, hdg, w)));
+    tries.forEach((t, k) => { if (t.status === 'fulfilled') consider(t.value, plans[k]); });
+    if (bestScore && bestScore.ok) break;
   }
   evadeBusy = false;
-  if (!best || bestScore.gain < 400) { if (cont !== true) toast('Couldn\u2019t build an evade route, check your connection'); if (nav) nav.extending = false; return; }
+  if (!best || !(bestScore.ok || bestScore.sane)) {               // never hand over a route that doubles back
+    if (cont !== true) toast(best ? 'No clean way out from here yet. Drive on and press again' : 'Couldn\u2019t build an evade route, check your connection');
+    if (nav) nav.extending = false; return;
+  }
   $('toast').classList.remove('on');
   const end = best.pts[best.pts.length - 1];
   best.pref = 'evade';

@@ -343,10 +343,11 @@
   /* ---------- evade v2: always away ---------- */
   // Turn points on a fan ahead of you whose distance from the start keeps growing, weaving left and right.
   // origin = where Evade was first pressed, from = where you are now (same on the first press).
-  function evadeWaypoints(from, heading, rnd = Math.random, origin = from) {
+  function evadeWaypoints(from, heading, rnd = Math.random, origin = from, count = 5) {
     const base = heading == null ? rnd() * 360 : heading;
     const startR = dist(origin, from);
-    const radii = [450, 900, 1450, 2100, 2800].map(r => startR + r + rnd() * 150);
+    const plan = count >= 5 ? [450, 900, 1450, 2100, 2800] : count >= 3 ? [600, 1400, 2400] : [3000];
+    const radii = plan.map(r => startR + r + rnd() * 150);
     let side = rnd() < 0.5 ? 1 : -1;
     const awayB = startR > 100 ? bearing(origin, from) : base;     // keep heading away from the start
     const dir = startR > 100 ? (awayB + angDiffSigned(awayB, base) * 0.5 + 360) % 360 : base;
@@ -373,8 +374,31 @@
     }
     return inside;
   }
+  // Does the route drive back over road it already used (out-and-back)? Samples every 15 m on a coarse grid.
+  function selfOverlap(route, tol = 18, gap = 250) {
+    const step = 15, seen = new Map(), cell = tol;
+    for (let s = 0; s <= route.total; s += step) {
+      const q = toXY(route, pointAt(route, s)), gx = Math.floor(q[0] / cell), gy = Math.floor(q[1] / cell);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const hit = seen.get((gx + dx) + ',' + (gy + dy));
+        if (hit) for (const h of hit) if (s - h.s > gap && Math.hypot(h.x - q[0], h.y - q[1]) < tol) return true;
+      }
+      const k = gx + ',' + gy; if (!seen.has(k)) seen.set(k, []); seen.get(k).push({ s, x: q[0], y: q[1] });
+    }
+    return false;
+  }
+  // Furthest any planned turn point is from the route (a big number means the router snapped it to a far-off road).
+  function waypointMiss(route, wps) {
+    let worst = 0;
+    for (const w of wps || []) {
+      let best = Infinity;
+      for (let i = 0; i < route.pts.length - 1; i++) best = Math.min(best, pointSegDist(w, route.pts[i], route.pts[i + 1]));
+      worst = Math.max(worst, best);
+    }
+    return worst;
+  }
   // Grade an escape route: it must keep getting further from where Evade was pressed.
-  function evadeScore(route, origin, from = route.pts[0]) {
+  function evadeScore(route, origin, from = route.pts[0], wps) {
     const startR = dist(origin, from);
     let maxR = startR, backtrack = 0, minAfter = Infinity;
     for (let i = 0; i < route.pts.length; i++) {
@@ -388,11 +412,13 @@
     let uturns = 0, turns = 0;
     route.steps.forEach(st => { const m = st.maneuver || {}; if (m.modifier === 'uturn') uturns++; else if (m.type === 'turn' || m.type === 'end of road' || m.type === 'fork' || m.type === 'roundabout') turns++; });
     const detour = route.total / Math.max(1, gain);
-    const ok = uturns === 0 && backtrack < 150 && minAfter > -50 && gain > 1500 && detour < 3.5;
-    const score = gain - backtrack * 4 - uturns * 2000 + Math.min(turns, 8) * 120 - Math.max(0, detour - 2) * 600;
-    return { ok, score, gain, backtrack, uturns, turns, detour };
+    const overlap = selfOverlap(route), miss = waypointMiss(route, wps ? wps.slice(0, -1) : null);
+    const ok = uturns === 0 && !overlap && miss < 300 && backtrack < 150 && minAfter > -50 && gain > 1500 && detour < 3;
+    const sane = uturns === 0 && !overlap && backtrack < 300 && gain > 900 && detour < 4;   // acceptable only if nothing better exists
+    const score = gain - backtrack * 4 - uturns * 2000 + Math.min(turns, 8) * 120 - Math.max(0, detour - 1.8) * 800 - (overlap ? 5000 : 0);
+    return { ok, sane, score, gain, backtrack, uturns, turns, detour, overlap, miss };
   }
 
-  root.Core = { evadeWaypoints, wedgePolygon, inRing, evadeScore, smoothLine, pointAt, slice, radius3, corners, brakeDistance, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
+  root.Core = { selfOverlap, waypointMiss, evadeWaypoints, wedgePolygon, inRing, evadeScore, smoothLine, pointAt, slice, radius3, corners, brakeDistance, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof window !== 'undefined' ? window : globalThis);
