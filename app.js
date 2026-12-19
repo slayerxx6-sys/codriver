@@ -55,6 +55,7 @@ function initMap() {
   map.on('zoomstart', e => { if (e.originalEvent) userZooming = true; });
   map.on('zoomend', e => { if (e.originalEvent) { zoomAdj = Math.max(-4, Math.min(2, map.getZoom() - autoZoom)); camZ = map.getZoom(); } userZooming = false; });
 }
+const ROAD = '#24375c'; // one colour for every street
 function tintMap() {
   const set = (id, prop, v) => { try { map.setPaintProperty(id, prop, v); } catch (e) {} };
   for (const l of map.getStyle().layers) {
@@ -63,9 +64,9 @@ function tintMap() {
     else if (l.type === 'fill') set(id, 'fill-color', /water/.test(id) ? '#081a36' : /building/.test(id) ? '#0e1a30' : '#071022');
     else if (l.type === 'line') {
       if (/water|river|stream|canal/.test(id)) set(id, 'line-color', '#0d2650');
-      else if (/case|casing/.test(id)) set(id, 'line-color', '#050b18');
-      else if (/motorway|trunk|highway|primary|major/.test(id)) { set(id, 'line-color', '#35507e'); set(id, 'line-width', ['interpolate', ['exponential', 1.6], ['zoom'], 10, 1, 15, 5, 18, 22, 21, 90]); }
-      else if (/road|street|secondary|tertiary|minor|service|tunnel|bridge|link|path|track/.test(id)) { set(id, 'line-color', '#22345a'); set(id, 'line-width', ['interpolate', ['exponential', 1.6], ['zoom'], 12, 0.5, 15, 3, 18, 14, 21, 60]); }
+      else if (/case|casing/.test(id)) set(id, 'line-opacity', 0); // no outlines: every street is one flat colour
+      else if (/motorway|trunk|highway|primary|major/.test(id)) { set(id, 'line-color', ROAD); set(id, 'line-width', ['interpolate', ['exponential', 1.7], ['zoom'], 10, 2, 14, 8, 17, 30, 19, 70, 21, 180]); }
+      else if (/road|street|secondary|tertiary|minor|service|tunnel|bridge|link|path|track/.test(id)) { set(id, 'line-color', ROAD); set(id, 'line-width', ['interpolate', ['exponential', 1.7], ['zoom'], 12, 1, 14, 5, 17, 22, 19, 54, 21, 140]); }
       else if (/boundary|admin/.test(id)) set(id, 'line-opacity', 0);
     } else if (l.type === 'symbol' && l.layout && l.layout['text-field']) {
       set(id, 'text-color', /place|city|town|suburb/.test(id) ? '#6f94c8' : '#7d8fb0'); set(id, 'text-halo-color', '#050b18'); set(id, 'text-halo-width', 1.5);
@@ -135,7 +136,7 @@ function onFix(lat, lon, spd, hdg, acc, fromSim) {
   if (!lastFix || C.dist(lastFix.p, p) > 3 || now - lastFix.t > 3000) lastFix = { p, t: now };
   pos = p;
   if (!fromSim) store.set('lastPos', p);
-  if (map && !meMarker) meMarker = new maplibregl.Marker({ element: el('me', meHTML), rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([lon, lat]).addTo(map);
+  if (map && !meMarker) meMarker = new maplibregl.Marker({ element: el('me', meHTML), rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat([lon, lat]).addTo(map); // stands upright facing you, still turns with your heading
   glideTo(p);
   updateSpeed();
   maybeFetchLimit();
