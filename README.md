@@ -26,12 +26,14 @@ Routing comes from Valhalla, the free FOSSGIS server also used by openstreetmap.
 
 ## Evade
 
-The **Evade** button (bottom right) builds a route that zig-zags away from where you pressed it. It has five hard left and right turns, about 4 to 6 km in total, and heads roughly the way you're facing.
+The **Evade** button (bottom right) builds a route that keeps taking you further away from where you pressed it.
 
-- Turn points are only placed on proper through roads (tertiary to primary), never cul-de-sacs, service lanes or motorways, so you don't get boxed into a dead end.
-- Each press is randomised, so the route is different every time. If the route would bring you back near where you pressed, it's thrown out and rebuilt.
-- **New way** on the bottom bar builds a fresh one from where you are now. If you leave the route, it rebuilds automatically.
-- Voice directions and speed-limit warnings work as normal. At the end, it tells you how far you are from where you started.
+- **Always away.** Turn points sit on a widening fan ahead of you, each one further from the start than the last, weaving left and right.
+- **Can't double back.** The router is told to avoid every road in a half-circle behind you (Valhalla `exclude_polygons`). If the roads don't allow that, the blocked area shrinks before it's dropped. Turn points are "through" points, so there are no U-turns at them.
+- **No dead ends.** Turn points only snap to proper through roads (tertiary to primary), never cul-de-sacs, service lanes, ramps or motorways. Private roads, gates and destination-only roads are avoided.
+- **Checked before you get it.** Each press builds three candidate routes at once and scores them. A route is rejected if it ever heads back toward the start by more than about 150 m, passes back near the start, contains a U-turn, gains less than 1.5 km, or is a long detour. The best one wins, and if none pass, it tries three more.
+- **Never just stops.** About 350 m before the end, the next leg is built automatically from where you are, still heading away from the original start. **New way** and going off route do the same.
+- Voice directions and speed-limit warnings work as normal. **End** (the ✕ button) stops it.
 - With no internet it can't build a route.
 
 ## Try it without driving

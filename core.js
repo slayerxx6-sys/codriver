@@ -340,6 +340,59 @@
     return cur;
   }
 
-  root.Core = { smoothLine, pointAt, slice, radius3, corners, brakeDistance, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
+  /* ---------- evade v2: always away ---------- */
+  // Turn points on a fan ahead of you whose distance from the start keeps growing, weaving left and right.
+  // origin = where Evade was first pressed, from = where you are now (same on the first press).
+  function evadeWaypoints(from, heading, rnd = Math.random, origin = from) {
+    const base = heading == null ? rnd() * 360 : heading;
+    const startR = dist(origin, from);
+    const radii = [450, 900, 1450, 2100, 2800].map(r => startR + r + rnd() * 150);
+    let side = rnd() < 0.5 ? 1 : -1;
+    const awayB = startR > 100 ? bearing(origin, from) : base;     // keep heading away from the start
+    const dir = startR > 100 ? (awayB + angDiffSigned(awayB, base) * 0.5 + 360) % 360 : base;
+    return radii.map((r, i) => {
+      const off = i === 0 ? side * (8 + rnd() * 12) : side * (22 + rnd() * 18); // gentle first leg, then weave 22-40 degrees
+      side = -side;
+      return destPoint(origin, (dir + off + 360) % 360, r);
+    });
+  }
+  function angDiffSigned(a, b) { return ((b - a + 540) % 360) - 180; }
+  // Half-disc behind you (as a closed [lon,lat] ring) so the router can't use any road back there.
+  function wedgePolygon(at, heading, radius = 700, back = 60, steps = 10) {
+    const c = destPoint(at, (heading + 180) % 360, back);           // pulled back a little so your own road stays open
+    const ring = [];
+    for (let k = 0; k <= steps; k++) ring.push(destPoint(c, (heading + 90 + 180 * k / steps) % 360, radius));
+    ring.push(ring[0]);
+    return ring.map(p => [p[1], p[0]]);
+  }
+  function inRing(p, ring) { // p [lat,lon], ring [[lon,lat]...]
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      if (((yi > p[0]) !== (yj > p[0])) && (p[1] < (xj - xi) * (p[0] - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  // Grade an escape route: it must keep getting further from where Evade was pressed.
+  function evadeScore(route, origin, from = route.pts[0]) {
+    const startR = dist(origin, from);
+    let maxR = startR, backtrack = 0, minAfter = Infinity;
+    for (let i = 0; i < route.pts.length; i++) {
+      const r = dist(origin, route.pts[i]);
+      if (r > maxR) maxR = r;
+      backtrack = Math.max(backtrack, maxR - r);                   // biggest step back toward the start
+      if (route.cum[i] > 300) minAfter = Math.min(minAfter, r - startR);
+    }
+    const endR = dist(origin, route.pts[route.pts.length - 1]);
+    const gain = endR - startR;
+    let uturns = 0, turns = 0;
+    route.steps.forEach(st => { const m = st.maneuver || {}; if (m.modifier === 'uturn') uturns++; else if (m.type === 'turn' || m.type === 'end of road' || m.type === 'fork' || m.type === 'roundabout') turns++; });
+    const detour = route.total / Math.max(1, gain);
+    const ok = uturns === 0 && backtrack < 150 && minAfter > -50 && gain > 1500 && detour < 3.5;
+    const score = gain - backtrack * 4 - uturns * 2000 + Math.min(turns, 8) * 120 - Math.max(0, detour - 2) * 600;
+    return { ok, score, gain, backtrack, uturns, turns, detour };
+  }
+
+  root.Core = { evadeWaypoints, wedgePolygon, inRing, evadeScore, smoothLine, pointAt, slice, radius3, corners, brakeDistance, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof window !== 'undefined' ? window : globalThis);

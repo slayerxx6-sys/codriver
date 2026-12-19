@@ -481,6 +481,7 @@ function navTick(acc) {
   if (sn.d > 50 && (acc == null || acc < 45)) nav.off++; else nav.off = 0;
   if (nav.off >= 3 && Date.now() - nav.lastReroute > 12000) { reroute(); return; }
   nav.s = Math.max(nav.s - 30, sn.s);
+  if (nav.evade && !nav.extending && r.total - nav.s < 350) { nav.extending = true; evade(true); }  // keep the escape going
   if (r.total - nav.s < 30) { arrive(); return; }
   renderNav(nav.s);
 }
@@ -520,7 +521,7 @@ function renderNav(s) {
 async function reroute() {
   if (!nav || !pos) return;
   nav.lastReroute = Date.now(); nav.off = 0;
-  if (nav.evade) { evade(); return; } // went your own way: build a fresh zig-zag from here
+  if (nav.evade) { evade(true); return; } // went your own way: carry on escaping from here, still away from where you started
   say(P().reroute());
   try { const dest = nav.dest, route = await fetchRoute(pos, dest, nav.route.pref || S.route); startNav(route, dest, true); }
   catch (e) { toast('Reroute failed, will retry'); }
@@ -532,12 +533,14 @@ function arrive() {
 }
 
 /* ---------- evade: zig-zag away from where the button was pressed, through roads only ---------- */
-async function valhallaVia(from, wps) {
+async function valhallaVia(from, wps, avoidRing) {
   const loc0 = { lat: from[0], lon: from[1], type: 'break' };
   if (heading != null && speedMs > 2) { loc0.heading = Math.round(heading); loc0.heading_tolerance = 45; }
-  const filt = { min_road_class: 'tertiary', max_road_class: 'primary' }; // snap turn points to proper through roads, never cul-de-sacs or motorways
+  const filt = { min_road_class: 'tertiary', max_road_class: 'primary', exclude_ramp: true }; // turn points only on proper through roads: no cul-de-sacs, lanes or motorway ramps
   const locs = [loc0, ...wps.map((w, i) => ({ lat: w[0], lon: w[1], type: i === wps.length - 1 ? 'break' : 'through', radius: 400, search_filter: filt }))];
-  const body = { locations: locs, costing: 'auto', costing_options: { auto: { use_highways: 0.3, use_living_streets: 0, service_penalty: 300, use_tracks: 0 } }, units: 'kilometers', language: 'en-US' };
+  const body = { locations: locs, costing: 'auto', units: 'kilometers', language: 'en-US',
+    costing_options: { auto: { use_highways: 0.3, use_living_streets: 0, service_penalty: 300, use_tracks: 0, private_access_penalty: 100000, destination_only_penalty: 3000, gate_penalty: 600 } } };
+  if (avoidRing) body.exclude_polygons = [avoidRing];                  // the road network behind you is off-limits
   const r = await fetch('https://valhalla1.openstreetmap.de/route?json=' + encodeURIComponent(JSON.stringify(body)));
   const j = await r.json();
   if (!r.ok || !j.trip) throw new Error(j.error || 'route ' + r.status);
@@ -554,29 +557,41 @@ async function osrmVia(from, wps) {
   return C.buildRoute(route);
 }
 let evadeBusy = false;
-async function evade() {
+// one candidate: block the area behind you (shrinking the block if the roads don't allow it), fall back to OSRM
+async function evadeCandidate(from, hdg, wps) {
+  const dir = hdg != null ? hdg : C.bearing(from, wps[1]);           // standing still: "behind" = opposite the way the escape heads
+  for (const rad of [1100, 600, 0]) {
+    try { return await valhallaVia(from, wps, rad ? C.wedgePolygon(from, dir, rad, 60) : null); } catch (e) {}
+  }
+  return osrmVia(from, wps);
+}
+// cont = carry on the same escape (New way, going off route, reaching the end): keeps the original start
+async function evade(cont) {
   if (evadeBusy) return; evadeBusy = true;
-  const here = pos || mapCenter();
-  closeSheets(); stopSim();
-  toast('Finding a way out…');
-  let best = null;
-  try {
-    for (let attempt = 0; attempt < 4 && !best; attempt++) {
-      const wps = C.evadePlan(here, heading);
-      let route;
-      try { route = await valhallaVia(here, wps); } catch (e) { route = await osrmVia(here, wps); }
-      if (!C.loopsBack(route, here)) best = route; // never lead back past the spot you pressed
+  const here = pos || mapCenter(), hdg = heading;
+  const origin = cont === true && nav && nav.evade && nav.dest.origin ? nav.dest.origin : here;
+  const wasSim = !!sim;
+  if (cont !== true) { closeSheets(); toast('Finding a way out…'); }
+  let best = null, bestScore = null;
+  for (let round = 0; round < 2 && !(bestScore && bestScore.ok); round++) {
+    const tries = await Promise.allSettled([0, 1, 2].map(() => evadeCandidate(here, hdg, C.evadeWaypoints(here, hdg, Math.random, origin))));
+    for (const t of tries) {
+      if (t.status !== 'fulfilled') continue;
+      const sc = C.evadeScore(t.value, origin, here);
+      if (!bestScore || (sc.ok && !bestScore.ok) || (sc.ok === bestScore.ok && sc.score > bestScore.score)) { best = t.value; bestScore = sc; }
     }
-  } catch (e) {}
+  }
   evadeBusy = false;
-  if (!best) { toast('Couldn\u2019t build an evade route, check your connection'); return; }
+  if (!best || bestScore.gain < 400) { if (cont !== true) toast('Couldn\u2019t build an evade route, check your connection'); if (nav) nav.extending = false; return; }
   $('toast').classList.remove('on');
   const end = best.pts[best.pts.length - 1];
   best.pref = 'evade';
-  startNav(best, { name: 'Evade route', sub: '', lat: end[0], lon: end[1], evade: true, origin: here }, true);
-  say(`Evade route set. ${C.fmtDist(best.distance, S.units).say}, through streets only. Keep to the speed limit.`, { force: true });
+  const dest = { name: 'Evade route', sub: '', lat: end[0], lon: end[1], evade: true, origin };
+  if (wasSim) startSim(best, dest); else { stopSim(); startNav(best, dest, true); }
+  if (cont === true) say('Continuing away.', { urgent: false });
+  else say(`Evade route set. ${C.fmtDist(best.distance, S.units).say}, through streets only. Keep to the speed limit.`, { force: true });
 }
-$('evadeBtn').onclick = evade;
+$('evadeBtn').onclick = () => evade(false);
 
 /* ---------- simulation (test a route from the couch) ---------- */
 function startSim(route, dest) {
@@ -673,7 +688,7 @@ function sayEta() {
 /* route preference pill: one tap flips fastest / shortest (and reroutes if driving) */
 function syncRoutePill() { $('prefBtn').textContent = nav && nav.evade ? 'New way' : (nav ? nav.route.pref : S.route) === 'shortest' ? 'Shortest' : 'Fastest'; }
 $('prefBtn').onclick = async () => {
-  if (nav && nav.evade) { evade(); return; }
+  if (nav && nav.evade) { evade(true); return; }
   S.route = (nav ? nav.route.pref : S.route) === 'shortest' ? 'fastest' : 'shortest'; save(); syncSettings();
   if (nav && pos) {
     toast(S.route === 'shortest' ? 'Switching to the shortest route…' : 'Switching to the fastest route…');
