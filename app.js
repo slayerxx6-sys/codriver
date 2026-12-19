@@ -59,8 +59,20 @@ function initMap() {
   map.on('dragstart', userMove); map.on('rotatestart', userMove);
   map.touchZoomRotate.disableRotation(); // two-finger pinch only zooms, so it never knocks the map off follow mode
   map.on('zoomstart', e => { if (e.originalEvent) userZooming = true; });
-  map.on('zoom', e => { if (e.originalEvent && S.tilt) map.setPitch(pitchFor(map.getZoom(), 66)); }); // pinch out: flattens to a top-down view
-  map.on('zoomend', e => { if (e.originalEvent) { zoomAdj = Math.max(-4, Math.min(2, map.getZoom() - autoZoom)); camZ = map.getZoom(); } userZooming = false; });
+  // hands off while a finger is on the map: moving the camera mid-gesture would cancel your pinch
+  try {
+    const mc = map.getCanvasContainer(); let wheelT = 0;
+    mc.addEventListener('touchstart', () => { touching = true; }, { passive: true });
+    const lift = e => { if (!e.touches || e.touches.length === 0) touching = false; kick(); };
+    mc.addEventListener('touchend', lift, { passive: true }); mc.addEventListener('touchcancel', lift, { passive: true });
+    mc.addEventListener('wheel', () => { touching = true; clearTimeout(wheelT); wheelT = setTimeout(() => { touching = false; kick(); }, 400); }, { passive: true });
+  } catch (e) {}
+  map.on('zoomend', e => {
+    userZooming = false;
+    if (!e.originalEvent) return;
+    zoomAdj = Math.max(-9, Math.min(2, map.getZoom() - autoZoom)); camZ = map.getZoom(); // remember how far you pinched
+    if (!follow && S.tilt) map.easeTo({ pitch: pitchFor(map.getZoom(), 66), duration: 400 }); // browsing the map: flatten or tilt to suit the zoom
+  });
 }
 const ROAD = '#24375c'; // one colour for every street
 // road width in pixels by road class (OpenMapTiles 'class'), growing smoothly with zoom
@@ -173,14 +185,15 @@ function onFix(lat, lon, spd, hdg, acc, fromSim) {
   updateAhead();
 }
 // tilt only when zoomed in: fully tilted from zoom 16.5, flat top-down view by zoom 14
-const pitchFor = (z, full) => z >= 16.5 ? full : z <= 14 ? 0 : full * (z - 14) / 2.5;
+const FLAT_Z = 16.7, TILT_Z = 17.5; // ~500 m across a phone screen at zoom 16.7
+const pitchFor = (z, full) => z >= TILT_Z ? full : z <= FLAT_Z ? 0 : full * (z - FLAT_Z) / (TILT_Z - FLAT_Z);
 let zoomAdj = 0, autoZoom = 17.5; // pinch zoom is remembered on top of the automatic speed-based zoom
 function camTarget() {
   const kmh = speedMs * 3.6, tilt = S.tilt;
   autoZoom = kmh < 25 ? 19.4 : kmh < 50 ? 19 : kmh < 80 ? 18.6 : 18; // very close-in, steeply tilted: the road ahead fills the screen
   const fast = Math.min(1, kmh / 100);                                   // look further down the road the faster you go
   const wind = roadAhead ? Math.min(1, Math.max(0, (roadAhead.twist - 60) / 420)) : 0; // 0 = straight, 1 = very winding
-  const zoom = Math.max(13, Math.min(21, autoZoom + zoomAdj - 1.1 * wind + fitAdj)); // winding: pull out to show the next few bends
+  const zoom = Math.max(10, Math.min(21, autoZoom + zoomAdj - 1.1 * wind + fitAdj)); // winding: pull out to show the next few bends
   return { zoom,
     pitch: tilt ? pitchFor(zoom, 68 - 9 * wind) : 0,                                     // straight: flatter, longer view; winding: more overhead to read the shape
     tilt, top: tilt ? Math.round(window.innerHeight * (0.30 + 0.08 * fast + 0.04 * (1 - wind))) : 0, bottom: tilt ? 0 : 160 };
@@ -197,7 +210,7 @@ function moveMap(force) {
 }
 /* smooth follow camera: between GPS fixes the arrow keeps moving along your heading at your speed (prediction),
    eases toward each new fix, and the map follows it every frame. All smoothing is time-based, so it's the same on any phone. */
-let userZooming = false, disp = null, dispH = null, fix = null, raf = 0, lastFrame = 0, camZ = null, camP = null, camTop = null, camB = null, fitAdj = 0;
+let userZooming = false, touching = false, disp = null, dispH = null, fix = null, raf = 0, lastFrame = 0, camZ = null, camP = null, camTop = null, camB = null, fitAdj = 0;
 let roadAhead = null; // { route, s, t, twist, cpts } refreshed on every GPS fix
 function updateAhead() {
   let route = null, s = 0, list = [];
@@ -248,7 +261,7 @@ function frame(now) {
     if (Math.abs(d) > 0.2) { dispH = (dispH + d * ease(dt, 0.45) + 360) % 360; busy = true; } else dispH = heading;
   } else if (dispH == null && heading != null) dispH = heading;
   if (meMarker) { meMarker.setLngLat([disp[1], disp[0]]); if (dispH != null) meMarker.setRotation(dispH); }
-  if (follow && !userZooming && now > camBusyUntil) {
+  if (follow && !userZooming && !touching && now > camBusyUntil) {
     // anticipate: aim the camera at a point down the road, so it starts turning before you reach the bend
     let tb = dispH;
     if (roadAhead && speedMs > 3 && dispH != null) {
