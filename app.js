@@ -55,15 +55,15 @@ function tintMap() {
   for (const l of map.getStyle().layers) {
     const id = l.id;
     if (l.type === 'background') set(id, 'background-color', '#0b0d10');
-    else if (l.type === 'fill') set(id, 'fill-color', /water/.test(id) ? '#101419' : /building/.test(id) ? '#15181d' : '#0e1013');
+    else if (l.type === 'fill') set(id, 'fill-color', /water/.test(id) ? '#16202c' : /building/.test(id) ? '#1b1f25' : '#111317');
     else if (l.type === 'line') {
-      if (/water|river|stream|canal/.test(id)) set(id, 'line-color', '#101419');
-      else if (/case|casing/.test(id)) set(id, 'line-color', '#0b0d10');
-      else if (/motorway|trunk|highway|primary|major/.test(id)) set(id, 'line-color', '#3a3f47');
-      else if (/road|street|secondary|tertiary|minor|service|tunnel|bridge|link|path|track/.test(id)) set(id, 'line-color', '#24282e');
+      if (/water|river|stream|canal/.test(id)) set(id, 'line-color', '#1c2836');
+      else if (/case|casing/.test(id)) set(id, 'line-color', '#0e1013');
+      else if (/motorway|trunk|highway|primary|major/.test(id)) set(id, 'line-color', '#6b7380');
+      else if (/road|street|secondary|tertiary|minor|service|tunnel|bridge|link|path|track/.test(id)) set(id, 'line-color', '#454c57');
       else if (/boundary|admin/.test(id)) set(id, 'line-opacity', 0);
     } else if (l.type === 'symbol' && l.layout && l.layout['text-field']) {
-      set(id, 'text-color', '#5b626c'); set(id, 'text-halo-color', '#0b0d10');
+      set(id, 'text-color', '#a3aab4'); set(id, 'text-halo-color', '#0b0d10'); set(id, 'text-halo-width', 1.5);
       if (/poi/.test(id)) set(id, 'text-opacity', 0);
     }
   }
