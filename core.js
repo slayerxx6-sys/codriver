@@ -422,7 +422,7 @@
   /* ---------- escape far away (~100 km) ---------- */
   // Grade a long escape route: it has to keep heading away from where Evade was pressed.
   // The first couple of km may wiggle (getting out of your street onto a main road); after that it must not double back.
-  function escapeScore(route, origin, from = route.pts[0]) {
+  function escapeScore(route, origin, from = route.pts[0], target = 100000) {
     const startR = dist(origin, from);
     let maxR = startR, backAfter = 0;
     for (let i = 0; i < route.pts.length; i++) {
@@ -433,8 +433,8 @@
     const gain = dist(origin, route.pts[route.pts.length - 1]) - startR;
     const detour = route.total / Math.max(1, gain);
     const overlap = selfOverlap(route, 18, 400, 1500);              // drives back over its own road after leaving your area
-    const ok = !overlap && backAfter < 1500 && gain > 40000 && detour < 1.8;
-    const sane = !overlap && backAfter < 3000 && gain > 15000 && detour < 2.5;
+    const ok = !overlap && backAfter < 1500 && gain > target * 0.4 && detour < 1.8;
+    const sane = !overlap && backAfter < 3000 && gain > target * 0.15 && detour < 2.5;
     const score = gain - backAfter * 3 - Math.max(0, route.total - gain) * 0.6 - (overlap ? 1e6 : 0);
     return { ok, sane, score, gain, backAfter, detour, overlap };
   }

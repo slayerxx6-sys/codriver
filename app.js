@@ -620,13 +620,15 @@ async function evade(cont) {
   const brgs = base != null ? [0, -35, 35, -70, 70].map(o => (base + o + 360) % 360)
     : [0, 60, 120, 180, 240, 300].map(b => (b + Math.random() * 30) % 360); // stopped: try all round, keep the best
   let best = null, bestScore = null;
+  let targetKm = 50;
   const consider = route => {
     if (cont === 'new' && prevBrg != null && C.angDiff(route.brg, prevBrg) < 25) return; // New way: a genuinely different direction
-    const sc = C.escapeScore(route, origin, here);
+    const sc = C.escapeScore(route, origin, here, targetKm * 1000);
     const rank = sc.ok ? 2 : sc.sane ? 1 : 0, bestRank = bestScore ? (bestScore.ok ? 2 : bestScore.sane ? 1 : 0) : -1;
     if (rank > bestRank || (rank === bestRank && sc.score > bestScore.score)) { best = route; bestScore = sc; }
   };
-  for (const km of [100, 50]) {                                         // 50 km if 100 km runs into the sea
+  for (const km of [50, 25]) {                                          // about 50 km away; 25 km if 50 km runs into the sea
+    targetKm = km;
     const tries = await Promise.allSettled(brgs.map(b => escapeCandidate(here, b, km)));
     tries.forEach(t => { if (t.status === 'fulfilled') consider(t.value); });
     if (bestScore && (bestScore.ok || bestScore.sane)) break;

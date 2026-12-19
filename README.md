@@ -29,7 +29,7 @@ Routing comes from Valhalla, the free FOSSGIS server also used by openstreetmap.
 Tap **Evade** (bottom right) and pick one of two options:
 
 **Escape far away**
-- Picks a point about **100 km away** and routes there on real roads. If you're moving, it heads the way you're going (and up to 70° either side); if you're stopped, it tries all round the compass. If 100 km runs into the sea, it tries 50 km.
+- Picks a point about **50 km away** and routes there on real roads. If you're moving, it heads the way you're going (and up to 70° either side); if you're stopped, it tries all round the compass. If 50 km runs into the sea, it tries 25 km.
 - **Can't double back:** the router is told to avoid the roads in a half-circle behind you (Valhalla `exclude_polygons`).
 - **Checked before you get it:** every candidate is scored. A route is refused if it drives back over its own road, heads back toward the start by more than about 1.5 km once you're on your way, or is a big detour. You never get a back-and-forth route; you'd see "No clean way out from here yet" instead.
 - **No tolls, ferries or dirt roads.** Private, gated and destination-only roads are avoided.
