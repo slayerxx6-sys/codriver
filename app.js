@@ -167,20 +167,23 @@ function onFix(lat, lon, spd, hdg, acc, fromSim) {
   updateSpeed();
   maybeFetchLimit();
   if (nav) navTick(acc); else { renderIdle(); freeCornerTick(); }
+  updateAhead();
 }
 let zoomAdj = 0, autoZoom = 17.5; // pinch zoom is remembered on top of the automatic speed-based zoom
 function camTarget() {
   const kmh = speedMs * 3.6, tilt = S.tilt;
   autoZoom = kmh < 25 ? 19.4 : kmh < 50 ? 19 : kmh < 80 ? 18.6 : 18; // very close-in, steeply tilted: the road ahead fills the screen
-  const ahead = Math.min(1, kmh / 100); // look further down the road the faster you go
-  return { zoom: Math.max(13, Math.min(21, autoZoom + zoomAdj)), pitch: tilt ? 66 : 0, tilt,
-    top: tilt ? Math.round(window.innerHeight * (0.30 + 0.10 * ahead)) : 0, bottom: tilt ? 0 : 160 }; // arrow about two-thirds down, a little lower at speed
+  const fast = Math.min(1, kmh / 100);                                   // look further down the road the faster you go
+  const wind = roadAhead ? Math.min(1, Math.max(0, (roadAhead.twist - 60) / 420)) : 0; // 0 = straight, 1 = very winding
+  return { zoom: Math.max(13, Math.min(21, autoZoom + zoomAdj - 1.1 * wind + fitAdj)), // winding: pull out to show the next few bends
+    pitch: tilt ? 68 - 9 * wind : 0,                                     // straight: flatter, longer view; winding: more overhead to read the shape
+    tilt, top: tilt ? Math.round(window.innerHeight * (0.30 + 0.08 * fast + 0.04 * (1 - wind))) : 0, bottom: tilt ? 0 : 160 };
 }
 // one-off camera moves (start/end route, re-centre, settings): a short eased move
 let camBusyUntil = 0;
 function moveMap(force) {
   if (!map || !pos || (!follow && !force)) return;
-  const c = camTarget(), p = disp || pos, b = c.tilt && dispH != null ? dispH : 0;
+  const c = camTarget(), p = disp || pos, b = c.tilt ? (camB != null ? camB : dispH != null ? dispH : 0) : 0;
   camBusyUntil = performance.now() + 950;
   map.easeTo({ center: [p[1], p[0]], zoom: c.zoom, bearing: b, pitch: c.pitch, padding: { top: c.top, bottom: c.bottom, left: 0, right: 0 }, duration: 900 });
   camZ = c.zoom; camP = c.pitch; camTop = c.top;
@@ -188,7 +191,32 @@ function moveMap(force) {
 }
 /* smooth follow camera: between GPS fixes the arrow keeps moving along your heading at your speed (prediction),
    eases toward each new fix, and the map follows it every frame. All smoothing is time-based, so it's the same on any phone. */
-let userZooming = false, disp = null, dispH = null, fix = null, raf = 0, lastFrame = 0, camZ = null, camP = null, camTop = null;
+let userZooming = false, disp = null, dispH = null, fix = null, raf = 0, lastFrame = 0, camZ = null, camP = null, camTop = null, camB = null, fitAdj = 0;
+let roadAhead = null; // { route, s, t, twist, cpts } refreshed on every GPS fix
+function updateAhead() {
+  let route = null, s = 0, list = [];
+  if (nav) { route = nav.route; s = nav.s; list = nav.corners && nav.corners.length ? nav.corners : (nav.camCorners || (nav.camCorners = C.corners(nav.route))); }
+  else if (freeAhead) { route = freeAhead.route; list = freeAhead.list; }
+  if (!route) { roadAhead = null; return; }
+  const span = Math.min(600, route.total - s);
+  let tot = 0, prevB = null, last = C.pointAt(route, s);
+  for (let d = 20; d <= span; d += 20) { const p = C.pointAt(route, s + d), b = C.bearing(last, p); if (prevB != null) tot += Math.abs(angDelta(prevB, b)); prevB = b; last = p; }
+  const twist = span > 100 ? tot / (span / 1000) : 0;                  // degrees of turning per km ahead
+  const c = list.find(c => c.sEnd > s && c.sStart - s < 400 && c.v < 20); // a real bend (advised under ~70 km/h) coming up
+  const cpts = c ? [0, 0.25, 0.5, 0.75, 1].map(f => C.pointAt(route, Math.max(s, c.sStart + (c.sEnd - c.sStart) * f))) : null;
+  roadAhead = { route, s, t: performance.now(), twist, cpts };
+}
+function cornerOnScreen() { // 1 = needs zooming out, -1 = comfortably inside, 0 = fine
+  if (!roadAhead || !roadAhead.cpts) return -1;
+  const W = window.innerWidth, H = window.innerHeight, top = H * 0.2, bot = H - 90;
+  let out = false, inside = true;
+  for (const p of roadAhead.cpts) {
+    const q = map.project([p[1], p[0]]);
+    if (q.x < W * 0.06 || q.x > W * 0.94 || q.y < top || q.y > bot) out = true;
+    if (q.x < W * 0.18 || q.x > W * 0.82 || q.y < top + H * 0.08) inside = false;
+  }
+  return out ? 1 : inside ? -1 : 0;
+}
 const angDelta = (a, b) => ((b - a + 540) % 360) - 180;
 const ease = (dt, tau) => 1 - Math.exp(-dt / tau);
 function glideTo(p) {
@@ -215,13 +243,28 @@ function frame(now) {
   } else if (dispH == null && heading != null) dispH = heading;
   if (meMarker) { meMarker.setLngLat([disp[1], disp[0]]); if (dispH != null) meMarker.setRotation(dispH); }
   if (follow && !userZooming && now > camBusyUntil) {
+    // anticipate: aim the camera at a point down the road, so it starts turning before you reach the bend
+    let tb = dispH;
+    if (roadAhead && speedMs > 3 && dispH != null) {
+      const sNow = roadAhead.s + speedMs * Math.min(1.5, (now - roadAhead.t) / 1000);
+      const look = Math.max(60, Math.min(220, speedMs * 5));       // ~5 s of road ahead
+      if (sNow + look < roadAhead.route.total) {
+        const lb = C.bearing(disp, C.pointAt(roadAhead.route, sNow + look));
+        if (Math.abs(angDelta(dispH, lb)) < 80) tb = (dispH + angDelta(dispH, lb) * 0.9 + 360) % 360; // mostly the road ahead, a bit of your heading
+      }
+    }
+    if (tb != null) { if (camB == null) camB = tb; const d = angDelta(camB, tb); camB = (camB + d * ease(dt, 0.5) + 360) % 360; if (Math.abs(d) > 0.2) busy = true; }
+    // sharp corner coming: ease the zoom out until the whole corner fits, then ease back in afterwards
+    const fit = cornerOnScreen();
+    if (fit > 0) { fitAdj = Math.max(-2.5, fitAdj - 0.7 * dt); busy = true; }
+    else if (fit < 0 && fitAdj < 0) { fitAdj = Math.min(0, fitAdj + 0.3 * dt); busy = true; }
     const c = camTarget(), az = ease(dt, 1.0);
     if (camZ == null) camZ = map.getZoom();
     if (camP == null) camP = map.getPitch();
     if (camTop == null) camTop = c.top;
     camZ += (c.zoom - camZ) * az; camP += (c.pitch - camP) * az; camTop += (c.top - camTop) * az;
     if (Math.abs(c.zoom - camZ) > 0.01 || Math.abs(c.pitch - camP) > 0.1 || Math.abs(c.top - camTop) > 1) busy = true;
-    map.jumpTo({ center: [disp[1], disp[0]], zoom: camZ, bearing: c.tilt && dispH != null ? dispH : 0, pitch: camP, padding: { top: camTop, bottom: c.bottom, left: 0, right: 0 } });
+    map.jumpTo({ center: [disp[1], disp[0]], zoom: camZ, bearing: c.tilt && camB != null ? camB : 0, pitch: camP, padding: { top: camTop, bottom: c.bottom, left: 0, right: 0 } });
   }
   if (busy || now <= camBusyUntil) kick(); else lastFrame = 0;          // stop drawing when nothing is moving (saves battery)
 }
@@ -567,8 +610,10 @@ function cornerTick(s) {
 // no route set: look for bends ahead on the road you're on
 let curWay = null;
 const freeSaid = []; // bends already announced (positions), so each one is said once
+let freeAhead = null; // road ahead when no route is set (used by corner advice and the camera)
 function freeCornerTick() {
-  if (nav || !S.corners || !curWay || !pos || heading == null || speedMs < 3) { if (!nav) clearCorner(); return; }
+  freeAhead = null;
+  if (nav || !curWay || !pos || heading == null || speedMs < 3) { if (!nav) clearCorner(); return; }
   const g = curWay.geometry.map(n => [n.lat, n.lon]);
   if (g.length < 2) { clearCorner(); return; }
   let bi = 0, bd = Infinity;
@@ -583,7 +628,8 @@ function freeCornerTick() {
   const route = C.buildRoute({ geometry: { coordinates: ll }, duration: 0, distance: len,
     legs: [{ steps: [{ name: '', maneuver: { type: 'depart', location: ll[0] } }, { name: '', maneuver: { type: 'arrive', location: ll[ll.length - 1] } }] }] });
   const list = C.corners(route);
-  if (!list.length) { clearCorner(); return; }
+  freeAhead = { route, list };
+  if (!S.corners || !list.length) { clearCorner(); return; }
   cornerCore(0, route, list, { has: c => freeSaid.some(p => C.dist(p, C.pointAt(route, c.sApex)) < 120), add: c => { freeSaid.push(C.pointAt(route, c.sApex)); if (freeSaid.length > 100) freeSaid.shift(); } }, c => c);
 }
 function cornerCore(s, route, list, said, keyOf) {
