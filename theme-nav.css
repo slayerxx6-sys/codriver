@@ -126,7 +126,6 @@ body.nav #corner { top: calc(302px + var(--safe-t)); }
 body.nav #bottom { bottom: calc(8px + var(--safe-b)); }
 body.nav #evadeBtn { bottom: calc(84px + var(--safe-b)); height: 48px; font-size: 15px; }
 body.nav #recenter { bottom: calc(142px + var(--safe-b)); }
-body.nav .maplibregl-ctrl-bottom-left { bottom: calc(84px + var(--safe-b)) !important; }
 
 /* ---------- map markers ---------- */
 .me, .me img { width: 46px; height: 46px; }
@@ -144,3 +143,10 @@ body.nav .maplibregl-ctrl-bottom-left { bottom: calc(84px + var(--safe-b)) !impo
   body.nav #speed { top: calc(150px + var(--safe-t)); }
   body.nav #corner { top: calc(256px + var(--safe-t)); }
 }
+
+/* map credit: a small, faint (i) on the right edge, out of the way (tap it to read the credit) */
+.maplibregl-ctrl-top-right { top: 46% !important; right: 0 !important; }
+.maplibregl-ctrl-top-right .maplibregl-ctrl { margin: 0 2px 0 0 !important; }
+.maplibregl-ctrl-attrib.maplibregl-compact { opacity: .45; min-height: 22px; }
+.maplibregl-ctrl-attrib.maplibregl-compact-show { opacity: 1; }
+.maplibregl-ctrl-attrib-button { width: 22px !important; height: 22px !important; background-size: 18px !important; }

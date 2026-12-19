@@ -34,7 +34,9 @@ function initMap() {
     map = new maplibregl.Map({ container: 'map', style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
       center: [start0[1], start0[0]], zoom: 15, pitch: 0, attributionControl: false, maxPitch: 78, fadeDuration: 0, antialias: true });
   } catch (e) { map = null; toast('This phone can’t draw the 3D map'); return; }
-  map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
+  map.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-right');
+  const tuck = () => document.querySelectorAll('.maplibregl-ctrl-attrib.maplibregl-compact-show').forEach(e => e.classList.remove('maplibregl-compact-show')); // start as a small (i)
+  map.once('load', tuck); map.once('idle', tuck); setTimeout(tuck, 1500);
   let mapErr = false;
   map.on('error', () => { if (!mapReady && !mapErr) { mapErr = true; toast('Map couldn’t load, check your connection'); } });
   map.on('load', () => {
