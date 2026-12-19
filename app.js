@@ -150,8 +150,8 @@ function moveMap(force) {
   const kmh = speedMs * 3.6, tilt = S.tilt;
   autoZoom = kmh < 25 ? 18.3 : kmh < 50 ? 17.9 : kmh < 80 ? 17.5 : 16.9; // close-in, steeply tilted: road ahead fills the screen
   const zoom = Math.max(13, Math.min(19.5, autoZoom + zoomAdj));
-  map.easeTo({ center: [pos[1], pos[0]], zoom, bearing: tilt && heading != null ? heading : 0, pitch: tilt ? 72 : 0,
-    padding: { top: tilt ? Math.round(window.innerHeight * 0.52) : 0, bottom: tilt ? 0 : 160, left: 0, right: 0 },
+  map.easeTo({ center: [pos[1], pos[0]], zoom, bearing: tilt && heading != null ? heading : 0, pitch: tilt ? 66 : 0,
+    padding: { top: tilt ? Math.round(window.innerHeight * 0.34) : 0, bottom: tilt ? 0 : 160, left: 0, right: 0 }, // arrow sits about two-thirds down, clear of the bottom bar
     duration: sim ? 1000 : 900, easing: t => t });
 }
 
