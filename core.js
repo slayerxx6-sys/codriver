@@ -320,6 +320,26 @@
     return v0 * react + (v0 * v0 - vc * vc) / (2 * decel);
   }
 
-  root.Core = { pointAt, slice, radius3, corners, brakeDistance, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
+  /* Display-only smoothing for drawn lines: rounds each bend without moving it more than maxCut metres
+     (Chaikin corner cutting with a capped cut). Never used for navigation maths. */
+  function smoothLine(pts, maxCut = 6, iters = 2) {
+    if (!pts || pts.length < 3) return pts;
+    let cur = pts;
+    for (let it = 0; it < iters; it++) {
+      const out = [cur[0]];
+      for (let i = 0; i < cur.length - 1; i++) {
+        const a = cur[i], b = cur[i + 1], L = dist(a, b);
+        if (L < 0.5) continue;
+        const f = Math.min(0.25, maxCut / L);
+        if (i > 0) out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+        if (i < cur.length - 2) out.push([a[0] + (b[0] - a[0]) * (1 - f), a[1] + (b[1] - a[1]) * (1 - f)]);
+      }
+      out.push(cur[cur.length - 1]);
+      cur = out;
+    }
+    return cur;
+  }
+
+  root.Core = { smoothLine, pointAt, slice, radius3, corners, brakeDistance, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof window !== 'undefined' ? window : globalThis);
