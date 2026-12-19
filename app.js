@@ -148,7 +148,7 @@ let zoomAdj = 0, autoZoom = 17.5; // pinch zoom is remembered on top of the auto
 function moveMap(force) {
   if (!map || !pos || (!follow && !force)) return;
   const kmh = speedMs * 3.6, tilt = S.tilt;
-  autoZoom = kmh < 25 ? 17.6 : kmh < 50 ? 17.2 : kmh < 80 ? 16.7 : 16.1; // close-up in town, a bit wider on the highway
+  autoZoom = kmh < 25 ? 16.2 : kmh < 50 ? 15.9 : kmh < 80 ? 15.4 : 14.9; // high, tilted view: see the road well ahead, wider at speed
   const zoom = Math.max(13, Math.min(19.5, autoZoom + zoomAdj));
   map.easeTo({ center: [pos[1], pos[0]], zoom, bearing: tilt && heading != null ? heading : 0, pitch: tilt ? 72 : 0,
     padding: { top: tilt ? Math.round(window.innerHeight * 0.52) : 0, bottom: tilt ? 0 : 160, left: 0, right: 0 },
