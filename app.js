@@ -11,7 +11,7 @@ const store = {
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 
 /* ---------- settings ---------- */
-const S = Object.assign({ voiceURI: '', voice: true, units: 'kmh', tol: 3, wake: true, tilt: true, car: '', fuel: 'petrol', route: 'fastest', noHwy: false, noToll: false, noFerry: false, corners: true }, store.get('settings', {}));
+const S = Object.assign({ voiceURI: '', voice: true, units: 'kmh', tol: 3, wake: true, tilt: true, car: '', fuel: 'petrol', route: 'fastest', noHwy: false, noToll: false, noFerry: false, corners: true, rec: true }, store.get('settings', {}));
 const save = () => store.set('settings', S);
 
 /* ---------- spoken guidance (plain, no companion) ---------- */
@@ -669,8 +669,20 @@ async function policeRoute() {
     say(`I couldn't find a police station nearby. If you're in danger, call triple zero.`, { force: true });
   } finally { policeBusy = false; }
 }
-$('evFar').onclick = () => evade(false);
-$('evPolice').onclick = () => policeRoute();
+/* ---------- dashcam recording when Evade starts (saved on this phone only) ---------- */
+const Rec = window.Recorder ? window.Recorder(
+  () => ({ pos, speedMs, heading, limit: limitShown(), limitKmh: limit ? limit.kmh : null, road: roadName, units: S.units, route: nav && nav.route, dest: nav && nav.dest && nav.dest.name }),
+  { toast, state: s => { const p = $('recPill'); p.dataset.s = s; p.classList.toggle('on', s !== 'off');
+      p.querySelector('span').textContent = s === 'starting' ? 'Starting camera…' : s === 'saving' ? 'Saving…' : s === 'left' ? 'Save last recording' : 'REC · tap to stop'; } }) : null;
+function recStart() { if (Rec && S.rec && !Rec.on) Rec.start().catch(() => { toast('Couldn\u2019t start recording'); $('recPill').classList.remove('on'); }); }
+$('recPill').onclick = async () => {
+  const p = $('recPill');
+  if (p.dataset.s === 'on') Rec.stop();
+  else if (p.dataset.s === 'left') { const l = await Rec.leftovers(); p.classList.remove('on'); p.dataset.s = 'off'; for (const m of l) await Rec.saveSession(m.sid); }
+};
+if (Rec) setTimeout(async () => { if (!Rec.on && (await Rec.leftovers()).length) { const p = $('recPill'); p.dataset.s = 'left'; p.classList.add('on'); p.querySelector('span').textContent = 'Save last recording'; } }, 1500);
+$('evFar').onclick = () => { recStart(); evade(false); };
+$('evPolice').onclick = () => { recStart(); policeRoute(); };
 $('evadeBtn').onclick = () => openSheet('evadeSheet');
 
 /* ---------- simulation (test a route from the couch) ---------- */
@@ -801,7 +813,7 @@ document.querySelectorAll('.sheet .x').forEach(g => g.onclick = dismiss);
 $('gear').onclick = () => openSheet('profileSheet');
 $('searchBar').onclick = () => openSheet('routesSheet');
 $('tripMain').onclick = () => sayEta();
-$('endBtn').onclick = () => endNav();
+$('endBtn').onclick = () => { endNav(); if (Rec && Rec.on) Rec.stop(); };
 
 $('searchForm').onsubmit = async e => {
   e.preventDefault();
@@ -831,7 +843,7 @@ function syncSettings() {
   document.querySelectorAll('#prefSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === S.route));
   $('tCorner').classList.toggle('on', S.corners); $('tHwy').classList.toggle('on', S.noHwy); $('tToll').classList.toggle('on', S.noToll); $('tFerry').classList.toggle('on', S.noFerry);
   syncRoutePill();
-  $('tVoice').classList.toggle('on', S.voice); $('tWake').classList.toggle('on', S.wake); $('t3d').classList.toggle('on', S.tilt);
+  $('tVoice').classList.toggle('on', S.voice); $('tWake').classList.toggle('on', S.wake); $('tRec').classList.toggle('on', S.rec); $('t3d').classList.toggle('on', S.tilt);
   document.querySelectorAll('#unitSeg button').forEach(b => b.classList.toggle('on', b.dataset.u === S.units));
   document.querySelectorAll('#tolSeg button').forEach(b => b.classList.toggle('on', +b.dataset.t === +S.tol));
   document.querySelectorAll('#fuelSeg button').forEach(b => b.classList.toggle('on', b.dataset.f === S.fuel));
@@ -846,6 +858,7 @@ $('tFerry').onclick = () => { S.noFerry = !S.noFerry; save(); syncSettings(); };
 $('voicePick').onchange = () => { S.voiceURI = $('voicePick').value; save(); say(`In 300 metres, turn left.`, { force: true }); };
 $('tVoice').onclick = () => { S.voice = !S.voice; save(); syncSettings(); if (!S.voice && synth) synth.cancel(); };
 $('t3d').onclick = () => { S.tilt = !S.tilt; save(); syncSettings(); moveMap(true); };
+$('tRec').onclick = () => { S.rec = !S.rec; save(); syncSettings(); };
 $('tWake').onclick = () => { S.wake = !S.wake; save(); syncSettings(); wake(); };
 $('unitSeg').onclick = e => { const b = e.target.closest('[data-u]'); if (b) { S.units = b.dataset.u; save(); syncSettings(); } };
 $('tolSeg').onclick = e => { const b = e.target.closest('[data-t]'); if (b) { S.tol = +b.dataset.t; save(); syncSettings(); } };

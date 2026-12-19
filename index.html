@@ -65,6 +65,13 @@ body.evade #trip{border-color:rgba(239,68,68,.35)}
 .maplibregl-ctrl-bottom-left{bottom:calc(160px + var(--safe-b))!important}
 #recenter{position:fixed;right:12px;bottom:calc(148px + var(--safe-b));z-index:450;width:48px;height:48px;border-radius:50%;display:none;align-items:center;justify-content:center}
 #recenter.on{display:flex}
+#recPill{position:fixed;left:12px;bottom:calc(92px + var(--safe-b));z-index:460;height:40px;padding:0 14px 0 12px;border-radius:20px;display:none;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#fff;background:rgba(127,29,29,.92);border:1px solid rgba(248,113,113,.5)}
+#recPill.on{display:flex}
+#recPill i{width:10px;height:10px;border-radius:50%;background:#ef4444;animation:recBlink 1s steps(2) infinite}
+#recPill[data-s="left"],#recPill[data-s="saving"],#recPill[data-s="starting"]{background:rgba(30,41,59,.94);border-color:rgba(147,197,253,.4)}
+#recPill[data-s="left"] i,#recPill[data-s="saving"] i,#recPill[data-s="starting"] i{animation:none;background:#93c5fd}
+body.nav #recPill{bottom:calc(84px + var(--safe-b))}
+@keyframes recBlink{50%{opacity:.2}}
 #recenter svg{width:20px;height:20px}
 
 /* bottom */
@@ -147,7 +154,7 @@ input:focus,select:focus{border-color:var(--blue)}
 .note a{color:#93c5fd}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<link rel="stylesheet" href="theme-nav.css?v=26">
+<link rel="stylesheet" href="theme-nav.css?v=27">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="nvArrowGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5aa2ff"/><stop offset="1" stop-color="#1b5cff"/></linearGradient></defs></svg>
@@ -165,6 +172,7 @@ input:focus,select:focus{border-color:var(--blue)}
 </div>
 <div id="corner" class="card" aria-live="polite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V12a6 6 0 0 1 6-6h6"/><path d="M15 3l3 3-3 3"/></svg><b id="cornerV"></b><span id="cornerD"></span></div>
 <button id="evadeBtn" class="card" aria-label="Evade"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l5-6-4-4 6-6"/><path d="M11 4h5v5"/><path d="M14 14l6 6"/></svg>Evade</button>
+<button id="recPill" data-s="off" aria-label="Recording"><i></i><span>REC · tap to stop</span></button>
 <button id="recenter" class="card" aria-label="Re-centre"><svg viewBox="0 0 24 24"><path d="M12 3l7 18-7-4-7 4z" fill="#f2f4f7"/></svg></button>
 
 <div id="bottom">
@@ -208,7 +216,7 @@ input:focus,select:focus{border-color:var(--blue)}
   <h2>Evade</h2>
   <button class="evOpt" id="evFar"><b>Escape far away</b><span>About 50 km away on main roads, never back past where you are now. No tolls, ferries or dirt roads</span></button>
   <button class="evOpt" id="evPolice"><b>Nearest police station</b><span>Quickest route to the closest station</span></button>
-  <p class="note">In danger? Call <a href="tel:000">000</a>.</p>
+  <p class="note">Records the road, you, your speed and the map while you drive, saved on this phone only. In danger? Call <a href="tel:000">000</a>.</p>
 </section>
 
 <section class="sheet" id="profileSheet">
@@ -224,6 +232,7 @@ input:focus,select:focus{border-color:var(--blue)}
   <div class="row"><label>Speed warning<small>Over the limit by</small></label><div class="seg" id="tolSeg"><button data-t="0">0</button><button data-t="3">3</button><button data-t="5">5</button></div></div>
   <div class="row"><label>Car runs on</label><div class="seg" id="fuelSeg"><button data-f="petrol">Petrol</button><button data-f="diesel">Diesel</button><button data-f="ev">EV</button></div></div>
   <div class="row"><label>3D map</label><button class="toggle" id="t3d" aria-label="3D map"></button></div>
+  <div class="row"><label>Record when Evade starts<small>Rear + front camera, sound, speed and map. Saved on this phone only</small></label><button class="toggle" id="tRec" aria-label="Record when Evade starts"></button></div>
   <div class="row"><label>Keep screen on</label><button class="toggle" id="tWake" aria-label="Keep screen on"></button></div>
   <p class="note">Maps © OpenStreetMap, © CARTO. Routing by Valhalla and OSRM. Speed limits can be missing or out of date, so follow the road signs.</p>
 </section>
@@ -238,7 +247,8 @@ input:focus,select:focus{border-color:var(--blue)}
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="core.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="core.js?v=27"></script>
+<script src="rec.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

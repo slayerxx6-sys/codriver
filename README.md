@@ -66,3 +66,6 @@ Pick a destination, choose a route, then tap **Simulate this drive**. The app dr
 - `core.js`: route maths, evade turn planning, instruction text, route-engine conversion, speed-limit parsing (no DOM; has tests)
 - `app.js`: map, GPS, routing options, evade, navigation, voice and settings
 - `sw.js`, `manifest.webmanifest`, `icons/`: what makes it installable and lets it open offline
+
+## Recording
+When you press **Escape far away** or **Nearest police station**, Codriver starts recording one dashcam-style video: the rear camera full screen, the front camera in the corner, sound, and an overlay with your speed, the speed limit, the time, the road, your GPS position and a small map of the route. Tap the red **REC** pill (or end the route) to stop. The video and a GPS log (CSV) save to the phone's Downloads. Nothing is uploaded anywhere. If the app is closed mid-recording, it offers **Save last recording** next time it opens. Turn it off in settings (Record when Evade starts). Some phones can only run one camera at a time; then it records the rear camera only. Keep the app on screen while recording.

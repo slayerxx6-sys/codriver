@@ -1,0 +1,234 @@
+/* Codriver dashcam recorder.
+   One video, saved on this phone only (nothing is uploaded anywhere):
+   rear camera full frame, front camera picture-in-picture, sound, and an overlay with
+   speed, limit, time, road, GPS position and a small heading-up map of the route ahead.
+   Every second of video is also kept in this browser's storage while recording, so if the
+   app is closed or crashes the recording can still be saved next time the app opens.
+   A GPS log (CSV: time, lat, lon, speed, heading, limit, road) is saved alongside the video. */
+(() => {
+'use strict';
+
+/* ---------- small IndexedDB store for chunks (crash-safe) ---------- */
+const DB = 'codriver-rec';
+let dbp = null;
+function db() {
+  if (!dbp) dbp = new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('chunks', { autoIncrement: true }).createIndex('sid', 'sid'); d.createObjectStore('meta', { keyPath: 'sid' }); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+async function tx(store, mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => { const t = d.transaction(store, mode); const out = fn(t.objectStore(store)); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); });
+}
+const putChunk = (sid, blob) => tx('chunks', 'readwrite', s => s.add({ sid, blob }));
+const putMeta = m => tx('meta', 'readwrite', s => s.put(m));
+const allMeta = () => tx('meta', 'readonly', s => s.getAll());
+async function chunksOf(sid) {
+  const d = await db();
+  return new Promise((res, rej) => { const t = d.transaction('chunks', 'readonly'); const q = t.objectStore('chunks').index('sid').getAll(IDBKeyRange.only(sid)); q.onsuccess = () => res(q.result.map(c => c.blob)); q.onerror = () => rej(q.error); });
+}
+async function wipe(sid) {
+  const d = await db();
+  await new Promise(res => {
+    const t = d.transaction(['chunks', 'meta'], 'readwrite');
+    const idx = t.objectStore('chunks').index('sid').openKeyCursor(IDBKeyRange.only(sid));
+    idx.onsuccess = () => { const c = idx.result; if (c) { t.objectStore('chunks').delete(c.primaryKey); c.continue(); } };
+    t.objectStore('meta').delete(sid);
+    t.oncomplete = res; t.onerror = res;
+  });
+}
+
+/* ---------- helpers ---------- */
+const pad = n => String(n).padStart(2, '0');
+const stamp = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+const clock = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+function pickType() {
+  const types = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  for (const t of types) if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) return t;
+  return '';
+}
+const extOf = t => t.startsWith('video/mp4') ? 'mp4' : 'webm';
+async function cam(facing, audio) {
+  const v = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  try { return await navigator.mediaDevices.getUserMedia({ video: { ...v, facingMode: { exact: facing } }, audio }); }
+  catch (e) { if (facing === 'user') throw e; return navigator.mediaDevices.getUserMedia({ video: { ...v, facingMode: facing }, audio }); }
+}
+function videoEl(stream) {
+  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = stream;
+  v.play().catch(() => {}); return v;
+}
+const live = v => v && v.srcObject && v.readyState >= 2 && v.srcObject.getVideoTracks().some(t => t.readyState === 'live');
+
+/* ---------- recorder ---------- */
+window.Recorder = function (getState, ui) {
+  let rec = null, sid = null, type = '', canvas = null, ctx = null, rear = null, front = null, mic = null, draw = null, log = [], lastLog = 0, startedAt = 0, metaT = 0, streams = [];
+
+  async function openCams() {
+    let rs = null, fs = null;
+    try { rs = await cam('environment', true); }
+    catch (e) { try { rs = await cam('environment', false); } catch (e2) {} }
+    if (!rs || !rs.getAudioTracks().length) { try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) {} }
+    try { fs = await cam('user', false); } catch (e) {}
+    // some phones can only run one camera at a time: opening the front one kills the rear one
+    if (rs && fs) {
+      await new Promise(r => setTimeout(r, 600));
+      if (!rs.getVideoTracks().some(t => t.readyState === 'live')) {
+        fs.getTracks().forEach(t => t.stop()); fs = null;
+        try { rs = await cam('environment', true); } catch (e) { rs = null; }
+        ui.toast('This phone can only use one camera at a time, recording the rear camera');
+      }
+    }
+    streams = [rs, fs, mic].filter(Boolean);
+    rear = rs ? videoEl(rs) : null; front = fs ? videoEl(fs) : null;
+    const audio = (rs && rs.getAudioTracks()[0]) || (mic && mic.getAudioTracks()[0]) || null;
+    return audio;
+  }
+
+  function size() {
+    // canvas follows the rear camera's shape (portrait phone in a mount = portrait video), max 1280 on the long side
+    let w = rear && rear.videoWidth ? rear.videoWidth : 720, h = rear && rear.videoHeight ? rear.videoHeight : 1280;
+    const k = 1280 / Math.max(w, h); w = Math.round(w * k / 2) * 2; h = Math.round(h * k / 2) * 2;
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  }
+
+  function cover(v, x, y, w, h) {
+    const vw = v.videoWidth, vh = v.videoHeight; if (!vw || !vh) return;
+    const k = Math.max(w / vw, h / vh), sw = w / k, sh = h / k;
+    ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, x, y, w, h);
+  }
+  function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+
+  function miniMap(st, x, y, s) {
+    ctx.save(); rr(x, y, s, s, s * 0.08); ctx.fillStyle = 'rgba(8,16,32,.82)'; ctx.fill(); ctx.clip();
+    const p = st.pos, cx = x + s / 2, cy = y + s * 0.62, m = s / 1400; // about 1.4 km across, heading-up, you a bit below centre
+    if (p) {
+      const kx = Math.cos(p[0] * Math.PI / 180) * 111320, ky = 110540, a = -(st.heading || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+      const xy = q => { const dx = (q[1] - p[1]) * kx, dy = (q[0] - p[0]) * ky; return [cx + (dx * ca - dy * sa) * m, cy - (dx * sa + dy * ca) * m]; };
+      // grid so it reads as a map even with no route
+      ctx.strokeStyle = 'rgba(147,197,253,.08)'; ctx.lineWidth = 1;
+      for (let g = -3; g <= 3; g++) { ctx.beginPath(); ctx.moveTo(x, cy + g * s / 6); ctx.lineTo(x + s, cy + g * s / 6); ctx.stroke(); ctx.beginPath(); ctx.moveTo(cx + g * s / 6, y); ctx.lineTo(cx + g * s / 6, y + s); ctx.stroke(); }
+      const r = st.route;
+      if (r && r.pts && r.pts.length > 1) {
+        ctx.lineJoin = ctx.lineCap = 'round';
+        ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = s * 0.035; ctx.beginPath();
+        r.pts.forEach((q, i) => { const [u, v] = xy(q); i ? ctx.lineTo(u, v) : ctx.moveTo(u, v); }); ctx.stroke();
+        const end = r.pts[r.pts.length - 1], [ex, ey] = xy(end);
+        if (ex > x && ex < x + s && ey > y && ey < y + s) { ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(ex, ey, s * 0.03, 0, 7); ctx.fill(); }
+      }
+      // you
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = s * 0.012;
+      ctx.beginPath(); ctx.moveTo(cx, cy - s * 0.05); ctx.lineTo(cx + s * 0.035, cy + s * 0.035); ctx.lineTo(cx, cy + s * 0.018); ctx.lineTo(cx - s * 0.035, cy + s * 0.035); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 2; rr(x, y, s, s, s * 0.08); ctx.stroke();
+  }
+
+  function frame() {
+    const W = canvas.width, H = canvas.height, u = Math.min(W, H) / 720, st = getState(), now = new Date();
+    ctx.fillStyle = '#050a14'; ctx.fillRect(0, 0, W, H);
+    if (live(rear)) cover(rear, 0, 0, W, H);
+    else { ctx.fillStyle = '#64748b'; ctx.font = `600 ${28 * u}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.fillText('No rear camera', W / 2, H * 0.4); }
+    // front camera, top right
+    if (live(front)) {
+      const fw = Math.round(Math.min(W, H) * 0.30), fh = Math.round(fw * (front.videoHeight / front.videoWidth || 1.33)), fx = W - fw - 18 * u, fy = 18 * u;
+      ctx.save(); rr(fx, fy, fw, fh, 14 * u); ctx.clip(); cover(front, fx, fy, fw, fh); ctx.restore(); // not mirrored: true to life, like a dashcam
+      ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 3 * u; rr(fx, fy, fw, fh, 14 * u); ctx.stroke();
+    }
+    // REC + time, top left
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; rr(18 * u, 18 * u, 330 * u, 44 * u, 22 * u); ctx.fill();
+    ctx.fillStyle = now.getSeconds() % 2 ? '#ef4444' : '#7f1d1d'; ctx.beginPath(); ctx.arc(42 * u, 40 * u, 9 * u, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = `600 ${20 * u}px system-ui,sans-serif`; ctx.fillText(clock(now), 60 * u, 41 * u);
+    // bottom panel: speed, limit, road, position; mini map bottom right
+    const ms = Math.round(Math.min(W, H) * 0.34), mx = W - ms - 18 * u, my = H - ms - 18 * u;
+    const ph = 150 * u, py = H - ph - 18 * u, pw = mx - 36 * u;
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; rr(18 * u, py, pw, ph, 18 * u); ctx.fill();
+    const mph = st.units === 'mph', spd = Math.round((st.speedMs || 0) * (mph ? 2.23694 : 3.6));
+    ctx.fillStyle = '#fff'; ctx.font = `700 ${72 * u}px system-ui,sans-serif`; ctx.textBaseline = 'alphabetic';
+    ctx.fillText(String(spd), 36 * u, py + 82 * u);
+    const sw = ctx.measureText(String(spd)).width;
+    ctx.font = `600 ${22 * u}px system-ui,sans-serif`; ctx.fillStyle = '#cbd5e1'; ctx.fillText(mph ? 'mph' : 'km/h', 42 * u + sw, py + 82 * u);
+    if (st.limit) {
+      const lx = 42 * u + sw + ctx.measureText(mph ? 'mph' : 'km/h').width + 40 * u, ly = py + 58 * u, lr = 30 * u;
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(lx, ly, lr, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 7 * u; ctx.beginPath(); ctx.arc(lx, ly, lr - 3.5 * u, 0, 7); ctx.stroke();
+      ctx.fillStyle = '#111'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `700 ${24 * u}px system-ui,sans-serif`; ctx.fillText(String(st.limit), lx, ly + u); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    }
+    ctx.fillStyle = '#93c5fd'; ctx.font = `600 ${21 * u}px system-ui,sans-serif`;
+    const road = st.road || (st.dest ? 'To ' + st.dest : '');
+    if (road) ctx.fillText(road.length > 34 ? road.slice(0, 33) + '…' : road, 36 * u, py + 112 * u);
+    ctx.fillStyle = '#94a3b8'; ctx.font = `500 ${17 * u}px system-ui,sans-serif`;
+    if (st.pos) ctx.fillText(`${st.pos[0].toFixed(5)}, ${st.pos[1].toFixed(5)}${st.heading != null ? '  ' + Math.round(st.heading) + '°' : ''}`, 36 * u, py + 138 * u);
+    miniMap(st, mx, my, ms);
+    // GPS log, once a second
+    if (st.pos && Date.now() - lastLog >= 1000) {
+      lastLog = Date.now();
+      log.push([now.toISOString(), st.pos[0].toFixed(6), st.pos[1].toFixed(6), ((st.speedMs || 0) * 3.6).toFixed(1), st.heading != null ? Math.round(st.heading) : '', st.limitKmh || '', '"' + String(st.road || '').replace(/"/g, "'") + '"'].join(','));
+    }
+    if (Date.now() - metaT > 10000) { metaT = Date.now(); putMeta({ sid, type, started: startedAt, log }).catch(() => {}); }
+  }
+
+  async function start() {
+    if (rec) return true;
+    if (!navigator.mediaDevices || !window.MediaRecorder) { ui.toast('Recording isn\u2019t supported on this browser'); return false; }
+    sid = 'r' + Date.now(); startedAt = Date.now(); log = []; lastLog = 0; metaT = 0;
+    ui.state('starting');
+    const audio = await openCams();
+    canvas = document.createElement('canvas'); ctx = canvas.getContext('2d');
+    if (rear) await new Promise(r => { if (rear.readyState >= 1) r(); else { rear.onloadedmetadata = r; setTimeout(r, 1500); } });
+    size(); frame();
+    const out = canvas.captureStream(24);
+    if (audio) out.addTrack(audio);
+    type = pickType();
+    try { rec = new MediaRecorder(out, type ? { mimeType: type, videoBitsPerSecond: 2500000 } : { videoBitsPerSecond: 2500000 }); }
+    catch (e) { rec = new MediaRecorder(out); }
+    type = rec.mimeType || type || 'video/webm';
+    rec.ondataavailable = e => { if (e.data && e.data.size) putChunk(sid, e.data).catch(() => {}); };
+    rec.start(1000);
+    await putMeta({ sid, type, started: startedAt, log });
+    draw = setInterval(() => { try { size(); frame(); } catch (e) {} }, 1000 / 24);
+    ui.state('on', { rear: !!rear, front: !!front, sound: !!audio });
+    return true;
+  }
+
+  async function stop() {
+    if (!rec) return;
+    const r = rec; rec = null; clearInterval(draw); draw = null;
+    ui.state('saving');
+    await new Promise(res => { r.onstop = res; try { r.stop(); } catch (e) { res(); } });
+    streams.forEach(s => s.getTracks().forEach(t => t.stop())); streams = []; rear = front = mic = null;
+    await new Promise(res => setTimeout(res, 300)); // let the last chunk land in storage
+    await putMeta({ sid, type, started: startedAt, log }).catch(() => {});
+    await saveSession(sid);
+    ui.state('off');
+  }
+
+  async function saveSession(id) {
+    const metas = await allMeta(), m = metas.find(x => x.sid === id); if (!m) return false;
+    const parts = await chunksOf(id);
+    const name = 'codriver_' + stamp(new Date(m.started));
+    if (parts.length) download(new Blob(parts, { type: m.type }), name + '.' + extOf(m.type));
+    if (m.log && m.log.length) setTimeout(() => download(new Blob(['time,lat,lon,speed_kmh,heading,limit,road\n' + m.log.join('\n') + '\n'], { type: 'text/csv' }), name + '_gps.csv'), 1200);
+    setTimeout(() => wipe(id), 3000);
+    ui.toast(parts.length ? 'Recording saved to your phone\u2019s Downloads' : 'Nothing was recorded');
+    return true;
+  }
+
+  // a recording left over from a crash or a closed app
+  async function leftovers() {
+    try { return (await allMeta()).filter(m => m.sid !== sid).sort((a, b) => b.started - a.started); } catch (e) { return []; }
+  }
+
+  document.addEventListener('visibilitychange', () => { if (rec && document.visibilityState === 'hidden') { try { rec.requestData(); } catch (e) {} putMeta({ sid, type, started: startedAt, log }).catch(() => {}); } });
+
+  return { start, stop, saveSession, leftovers, get on() { return !!rec; } };
+};
+})();
