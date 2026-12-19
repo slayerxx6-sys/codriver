@@ -144,7 +144,7 @@ function onFix(lat, lon, spd, hdg, acc, fromSim) {
   glideTo(p);
   updateSpeed();
   maybeFetchLimit();
-  if (nav) navTick(acc); else renderIdle();
+  if (nav) navTick(acc); else { renderIdle(); freeCornerTick(); }
 }
 let zoomAdj = 0, autoZoom = 17.5; // pinch zoom is remembered on top of the automatic speed-based zoom
 function camTarget() {
@@ -230,6 +230,7 @@ function maybeFetchLimit() {
     .then(r => r.ok ? r.json() : Promise.reject(r.status))
     .then(j => {
       const w = C.pickWay(j.elements, pos, heading);
+      curWay = w || null;
       if (!w) { limit = null; roadName = ''; } else { limit = C.parseMaxspeed(w.tags.maxspeed); roadName = w.tags.name || w.tags.ref || ''; }
       updateSpeed(); if (!nav) renderIdle();
     }).catch(() => {});
@@ -534,8 +535,34 @@ function setCornerLines(brake, corner) {
 }
 function clearCorner() { $('corner').classList.remove('on'); $('speed').classList.remove('corner'); if (cornerShown) { cornerShown = ''; setCornerLines(null, null); } }
 function cornerTick(s) {
-  if (!nav || !nav.corners || !nav.corners.length || !pos) { clearCorner(); return; }
-  const c = nav.corners.find(c => c.sEnd > s);
+  if (!nav || !nav.corners || !nav.corners.length) { clearCorner(); return; }
+  cornerCore(s, nav.route, nav.corners, nav.cornerSaid, c => c.sApex);
+}
+// no route set: look for bends ahead on the road you're on
+let curWay = null;
+const freeSaid = []; // bends already announced (positions), so each one is said once
+function freeCornerTick() {
+  if (nav || !S.corners || !curWay || !pos || heading == null || speedMs < 3) { if (!nav) clearCorner(); return; }
+  const g = curWay.geometry.map(n => [n.lat, n.lon]);
+  if (g.length < 2) { clearCorner(); return; }
+  let bi = 0, bd = Infinity;
+  for (let i = 0; i < g.length - 1; i++) { const d = C.pointSegDist(pos, g[i], g[i + 1]); if (d < bd) { bd = d; bi = i; } }
+  if (bd > 40) { clearCorner(); return; }
+  const forward = C.angDiff(C.bearing(g[bi], g[bi + 1]), heading) < 90;
+  const ahead = forward ? g.slice(bi + 1) : g.slice(0, bi + 1).reverse();
+  const pts = [pos]; let len = 0;
+  for (const p of ahead) { len += C.dist(pts[pts.length - 1], p); pts.push(p); if (len > 1500) break; }
+  if (len < 60) { clearCorner(); return; }
+  const ll = pts.map(p => [p[1], p[0]]);
+  const route = C.buildRoute({ geometry: { coordinates: ll }, duration: 0, distance: len,
+    legs: [{ steps: [{ name: '', maneuver: { type: 'depart', location: ll[0] } }, { name: '', maneuver: { type: 'arrive', location: ll[ll.length - 1] } }] }] });
+  const list = C.corners(route);
+  if (!list.length) { clearCorner(); return; }
+  cornerCore(0, route, list, { has: c => freeSaid.some(p => C.dist(p, C.pointAt(route, c.sApex)) < 120), add: c => { freeSaid.push(C.pointAt(route, c.sApex)); if (freeSaid.length > 100) freeSaid.shift(); } }, c => c);
+}
+function cornerCore(s, route, list, said, keyOf) {
+  if (!pos) { clearCorner(); return; }
+  const c = list.find(c => c.sEnd > s);
   if (!c || c.sStart - s > 1500) { clearCorner(); return; }
   const capMs = limit ? limit.kmh / 3.6 : Infinity;                // never advise above the posted limit
   const vAdv = Math.min(c.v, capMs), v0 = speedMs;
@@ -546,18 +573,19 @@ function cornerTick(s) {
   if (!show) { clearCorner(); return; }
   const adv = Math.max(5, Math.round(toUnit(vAdv * 3.6) / 5) * 5), d = C.fmtDist(toCorner, S.units);
   $('cornerV').textContent = adv;
-  $('cornerD').textContent = s >= c.sStart ? 'now' : `${d.n} ${d.u}`;
+  $('cornerD').textContent = s >= c.sStart || toCorner < 20 ? 'now' : `${d.n} ${d.u}`;
   $('corner').classList.add('on');
   $('corner').classList.toggle('hot', need);
   $('corner').classList.toggle('left', c.dir === 'left');
   $('speed').classList.toggle('corner', need && s >= bStart - v0 * 3); // flash the speedometer when it's time to slow down
-  const key = `${Math.round(Math.max(s, bStart) / 5)}|${c.sApex}|${need}`;
+  const key = `${Math.round(Math.max(s, bStart) / 5)}|${Math.round(c.sApex)}|${need}|${route.total | 0}`;
   if (key !== cornerShown) {
     cornerShown = key;
-    setCornerLines(need && bStart < c.sStart ? C.slice(nav.route, Math.max(s, bStart), c.sStart) : null, C.slice(nav.route, Math.max(s, c.sStart), c.sEnd));
+    setCornerLines(need && bStart < c.sStart ? C.slice(route, Math.max(s, bStart), c.sStart) : null, C.slice(route, Math.max(s, c.sStart), c.sEnd));
   }
-  if (need && s >= bStart - v0 * 2 && !nav.cornerSaid.has(c.sApex)) {
-    nav.cornerSaid.add(c.sApex);
+  const id = keyOf(c);
+  if (need && s >= bStart - v0 * 2 && !said.has(id)) {
+    said.add(id);
     say(`Corner ahead, slow to ${adv}.`, { urgent: true });
   }
 }
