@@ -148,7 +148,7 @@ let zoomAdj = 0, autoZoom = 17.5; // pinch zoom is remembered on top of the auto
 function moveMap(force) {
   if (!map || !pos || (!follow && !force)) return;
   const kmh = speedMs * 3.6, tilt = S.tilt;
-  autoZoom = kmh < 25 ? 16.2 : kmh < 50 ? 15.9 : kmh < 80 ? 15.4 : 14.9; // high, tilted view: see the road well ahead, wider at speed
+  autoZoom = kmh < 25 ? 18.3 : kmh < 50 ? 17.9 : kmh < 80 ? 17.5 : 16.9; // close-in, steeply tilted: road ahead fills the screen
   const zoom = Math.max(13, Math.min(19.5, autoZoom + zoomAdj));
   map.easeTo({ center: [pos[1], pos[0]], zoom, bearing: tilt && heading != null ? heading : 0, pitch: tilt ? 72 : 0,
     padding: { top: tilt ? Math.round(window.innerHeight * 0.52) : 0, bottom: tilt ? 0 : 160, left: 0, right: 0 },
@@ -255,7 +255,9 @@ function showResults(list, label) {
 async function valhalla(from, to, pref, plain) {
   const loc0 = { lat: from[0], lon: from[1] };
   if (heading != null && speedMs > 2) { loc0.heading = Math.round(heading); loc0.heading_tolerance = 60; }
-  const auto = { shortest: pref === 'shortest' };
+  const auto = pref === 'shortest'
+    ? { use_distance: 1, private_access_penalty: 100000, destination_only_penalty: 3000, service_penalty: 600, use_tracks: 0, use_living_streets: 0.2 } // shortest on public roads only
+    : {};
   if (!plain && S.noHwy) { auto.use_highways = 0; auto.exclude_highways = true; }
   if (!plain && S.noToll) { auto.use_tolls = 0; auto.exclude_tolls = true; }
   if (!plain && S.noFerry) { auto.use_ferry = 0; auto.exclude_ferries = true; }

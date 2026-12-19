@@ -84,9 +84,7 @@ body.nav #speed { top: calc(176px + var(--safe-t)); }
   border-color: rgba(255, 59, 74, .35);
 }
 #evadeBtn svg { width: 22px; height: 22px; }
-body.nav #evadeBtn { bottom: calc(158px + var(--safe-b)); }
 #recenter { right: 14px; bottom: calc(166px + var(--safe-b)); width: 56px; height: 56px; }
-body.nav #recenter { bottom: calc(226px + var(--safe-b)); }
 #recenter svg path { fill: var(--nv-sky); }
 
 /* ---------- bottom: search (idle) and arrival panel (driving) ---------- */
@@ -95,18 +93,21 @@ body.nav #recenter { bottom: calc(226px + var(--safe-b)); }
 #searchBar svg { color: var(--nv-sky); }
 #gear { width: 68px; height: 68px; border-radius: 24px; color: #c3cddd; }
 #trip {
-  height: auto; min-height: 118px; border-radius: 26px;
-  padding: 18px 16px 18px 24px; gap: 10px; align-items: center;
+  height: 64px; min-height: 0; border-radius: 20px;
+  padding: 0 8px 0 18px; gap: 8px; align-items: center;
 }
-#tripBig { font-size: 36px; font-weight: 700; letter-spacing: -.02em; color: var(--nv-ink); white-space: nowrap; }
-#tripSub { font-size: 18px; color: #a9b4c6; margin-top: 4px; }
-#tripMain::after { content: "Arrival"; display: block; font-size: 15px; color: var(--nv-dim); margin-top: 2px; }
+#tripBig { font-size: 22px; font-weight: 700; letter-spacing: -.01em; color: var(--nv-ink); white-space: nowrap; line-height: 1.1; }
+#tripSub { font-size: 13px; color: #a9b4c6; margin-top: 1px; }
 #prefBtn {
-  height: 48px; padding: 0 16px; border-radius: 16px;
+  height: 42px; padding: 0 14px; border-radius: 14px;
   background: rgba(255, 255, 255, .06); border: 1px solid var(--nv-edge);
-  font-size: 15px; font-weight: 600; color: #cfe0ff;
+  font-size: 14px; font-weight: 600; color: #cfe0ff;
 }
-#endBtn { width: 56px; height: 56px; border-radius: 18px; background: rgba(255, 59, 74, .14); border: 1px solid rgba(255, 59, 74, .3); color: #ff6b77; }
+#endBtn { width: 46px; height: 46px; border-radius: 14px; background: rgba(255, 59, 74, .14); border: 1px solid rgba(255, 59, 74, .3); color: #ff6b77; }
+body.nav #bottom { bottom: calc(8px + var(--safe-b)); }
+body.nav #evadeBtn { bottom: calc(84px + var(--safe-b)); height: 48px; font-size: 15px; }
+body.nav #recenter { bottom: calc(142px + var(--safe-b)); }
+body.nav .maplibregl-ctrl-bottom-left { bottom: calc(84px + var(--safe-b)) !important; }
 
 /* ---------- map markers ---------- */
 .me, .me svg { width: 56px; height: 56px; }
@@ -123,8 +124,4 @@ body.nav #recenter { bottom: calc(226px + var(--safe-b)); }
   #spd { font-size: 34px; }
   #limit { width: 46px; height: 46px; font-size: 16px; border-width: 5px; right: -10px; top: -8px; }
   body.nav #speed { top: calc(150px + var(--safe-t)); }
-  #trip { min-height: 100px; padding: 14px 12px 14px 20px; }
-  #tripBig { font-size: 30px; } #tripSub { font-size: 15px; }
-  body.nav #evadeBtn { bottom: calc(128px + var(--safe-b)); }
-  body.nav #recenter { bottom: calc(194px + var(--safe-b)); }
 }
