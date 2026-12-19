@@ -26,15 +26,21 @@ Routing comes from Valhalla, the free FOSSGIS server also used by openstreetmap.
 
 ## Evade
 
-The **Evade** button (bottom right) builds a route that keeps taking you further away from where you pressed it.
+Tap **Evade** (bottom right) and pick one of two options:
 
-- **Always away.** Turn points sit on a widening fan ahead of you, each one further from the start than the last, weaving left and right.
-- **Can't double back.** The router is told to avoid every road in a half-circle behind you (Valhalla `exclude_polygons`). If the roads don't allow that, the blocked area shrinks before it's dropped. Turn points are "through" points, so there are no U-turns at them.
-- **No dead ends.** Turn points only snap to proper through roads (tertiary to primary), never cul-de-sacs, service lanes, ramps or motorways. Private roads, gates and destination-only roads are avoided.
-- **Checked before you get it.** Each press builds several candidate routes and scores them. A route is rejected if it drives back over road it already used (out-and-back), ever heads back toward the start by more than about 150 m, passes back near the start, contains a U-turn, gains less than 1.5 km, is a long detour, or the router had to snap a turn point to a road far away. In areas with sparse roads, it falls back from five weaving turn points to three, then to one far point, so the router just uses the real roads. A route that goes back and forth is never handed over; you'd get "No clean way out from here yet" instead.
-- **Never just stops.** About 350 m before the end, the next leg is built automatically from where you are, still heading away from the original start. **New way** and going off route do the same.
-- Voice directions and speed-limit warnings work as normal. **End** (the ✕ button) stops it.
-- With no internet it can't build a route.
+**Escape far away**
+- Picks a point about **100 km away** and routes there on real roads. If you're moving, it heads the way you're going (and up to 70° either side); if you're stopped, it tries all round the compass. If 100 km runs into the sea, it tries 50 km.
+- **Can't double back:** the router is told to avoid the roads in a half-circle behind you (Valhalla `exclude_polygons`).
+- **Checked before you get it:** every candidate is scored. A route is refused if it drives back over its own road, heads back toward the start by more than about 1.5 km once you're on your way, or is a big detour. You never get a back-and-forth route; you'd see "No clean way out from here yet" instead.
+- **No tolls, ferries or dirt roads.** Private, gated and destination-only roads are avoided.
+- **New way** picks a clearly different direction. Going off route rebuilds from where you are, still away from where you first pressed. Near the end, it carries on automatically.
+
+**Nearest police station**
+- Looks up police stations within 40 km, routes to the four nearest and takes the one that's quickest to reach.
+
+Both use normal voice directions and speed-limit warnings. ✕ ends the route. In danger? Call 000.
+
+**No live traffic:** the free map and routing services have no live traffic data, so routes can't steer around jams. Times use typical road speeds.
 
 ## Try it without driving
 

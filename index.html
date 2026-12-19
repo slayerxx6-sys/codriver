@@ -139,9 +139,15 @@ input:focus,select:focus{border-color:var(--blue)}
 .me svg{width:40px;height:40px}
 .dest{width:16px;height:16px;border-radius:50%;background:#fff;border:4px solid var(--blue)}
 #corner{display:none}
+.evOpt{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;text-align:left;padding:18px;border-radius:18px;background:var(--card2);margin-top:10px;border:1px solid var(--line)}
+.evOpt b{font-size:18px;font-weight:600}
+.evOpt span{font-size:13px;color:var(--dim);line-height:1.4}
+#evPolice b{color:#93c5fd}
+#evFar b{color:#fca5a5}
+.note a{color:#93c5fd}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<link rel="stylesheet" href="theme-nav.css?v=22">
+<link rel="stylesheet" href="theme-nav.css?v=24">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="nvArrowGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5aa2ff"/><stop offset="1" stop-color="#1b5cff"/></linearGradient></defs></svg>
@@ -198,6 +204,13 @@ input:focus,select:focus{border-color:var(--blue)}
   <button class="btn ghost" id="rsSim">Simulate drive</button>
 </section>
 
+<section class="sheet" id="evadeSheet">
+  <h2>Evade</h2>
+  <button class="evOpt" id="evFar"><b>Escape far away</b><span>About 100 km away on main roads, never back past where you are now. No tolls, ferries or dirt roads</span></button>
+  <button class="evOpt" id="evPolice"><b>Nearest police station</b><span>Quickest route to the closest station</span></button>
+  <p class="note">In danger? Call <a href="tel:000">000</a>.</p>
+</section>
+
 <section class="sheet" id="profileSheet">
   <h2>Settings</h2>
   <div class="row"><label>Route</label><div class="seg" id="prefSeg"><button data-r="fastest">Fastest</button><button data-r="shortest">Shortest</button></div></div>
@@ -225,7 +238,7 @@ input:focus,select:focus{border-color:var(--blue)}
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="core.js?v=22"></script>
-<script src="app.js?v=22"></script>
+<script src="core.js?v=24"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>

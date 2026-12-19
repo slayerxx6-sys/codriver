@@ -388,9 +388,10 @@ async function valhalla(from, to, pref, plain) {
   if (!r.ok || !j.trip) throw new Error(j.error || 'route ' + r.status);
   return C.buildRoute(C.fromValhalla(j.trip));
 }
-async function osrm(from, to, pref) { // backup engine: no avoid options; "shortest" = shortest of its alternatives
+async function osrm(from, to, pref, exclude) { // backup engine; "shortest" = shortest of its alternatives; exclude e.g. 'toll,ferry'
   let url = `https://router.project-osrm.org/route/v1/driving/${from[1]},${from[0]};${to.lon},${to.lat}?overview=full&geometries=geojson&steps=true&alternatives=${pref === 'shortest' ? 3 : 'false'}`;
   if (heading != null && speedMs > 2) url += `&bearings=${Math.round(heading)},60;`;
+  if (exclude) url += `&exclude=${exclude}`;
   const r = await fetch(url);
   if (!r.ok) throw new Error('route ' + r.status);
   const j = await r.json();
@@ -569,41 +570,93 @@ async function evadeCandidate(from, hdg, wps) {
   }
   return osrmVia(from, wps);
 }
-// cont = carry on the same escape (New way, going off route, reaching the end): keeps the original start
+/* ---------- escape far away (~100 km) and nearest police station ---------- */
+async function valhallaTo(from, to, avoidRing) {
+  const loc0 = { lat: from[0], lon: from[1] };
+  if (heading != null && speedMs > 2) { loc0.heading = Math.round(heading); loc0.heading_tolerance = 60; }
+  const body = { locations: [loc0, { lat: to[0], lon: to[1], radius: 2000, search_filter: { min_road_class: 'tertiary', exclude_ramp: true } }],
+    costing: 'auto', units: 'kilometers', language: 'en-US',
+    costing_options: { auto: { private_access_penalty: 100000, destination_only_penalty: 3000, use_tracks: 0, use_living_streets: 0, service_penalty: 300,
+      use_tolls: 0, exclude_tolls: true, use_ferry: 0, exclude_ferries: true, exclude_unpaved: true } } }; // no tolls, ferries or dirt roads
+  if (avoidRing) body.exclude_polygons = [avoidRing];                  // the roads right behind you are off-limits
+  const r = await fetch('https://valhalla1.openstreetmap.de/route?json=' + encodeURIComponent(JSON.stringify(body)));
+  const j = await r.json();
+  if (!r.ok || !j.trip) throw new Error(j.error || 'route ' + r.status);
+  return C.buildRoute(C.fromValhalla(j.trip));
+}
+async function escapeCandidate(from, brg, km) {
+  const to = C.destPoint(from, brg, km * 1000);
+  let route = null;
+  for (const rad of [1000, 0]) { try { route = await valhallaTo(from, to, rad ? C.wedgePolygon(from, brg, rad, 60) : null); break; } catch (e) {} }
+  if (!route) route = await osrm(from, { lat: to[0], lon: to[1] }, 'fastest', 'toll,ferry');
+  route.brg = brg;
+  return route;
+}
+// cont: true = carry on the same escape (going off route, reaching the end); 'new' = New way (a different direction)
 async function evade(cont) {
   if (evadeBusy) return; evadeBusy = true;
-  const here = pos || mapCenter(), hdg = heading;
-  const origin = cont === true && nav && nav.evade && nav.dest.origin ? nav.dest.origin : here;
+  const carry = cont === true || cont === 'new';
+  const here = pos || mapCenter();
+  const origin = carry && nav && nav.evade && nav.dest.origin ? nav.dest.origin : here;
+  const prevBrg = carry && nav && nav.route ? nav.route.brg : null;
   const wasSim = !!sim;
-  if (cont !== true) { closeSheets(); toast('Finding a way out…'); }
-  // Try weaving routes first; in sparse road networks fall back to fewer turn points, then a single far point
-  // (the router then just uses the real roads). A route that goes back and forth is never accepted.
+  if (!carry || cont === 'new') { closeSheets(); toast('Finding a way out…'); }
+  let base = null;
+  if (C.dist(origin, here) > 500) base = C.bearing(origin, here);       // already escaping: keep going the same way
+  else if (heading != null && speedMs > 2) base = heading;              // moving: away means ahead
+  const brgs = base != null ? [0, -35, 35, -70, 70].map(o => (base + o + 360) % 360)
+    : [0, 60, 120, 180, 240, 300].map(b => (b + Math.random() * 30) % 360); // stopped: try all round, keep the best
   let best = null, bestScore = null;
-  const consider = (route, wps) => {
-    const sc = C.evadeScore(route, origin, here, wps);
+  const consider = route => {
+    if (cont === 'new' && prevBrg != null && C.angDiff(route.brg, prevBrg) < 25) return; // New way: a genuinely different direction
+    const sc = C.escapeScore(route, origin, here);
     const rank = sc.ok ? 2 : sc.sane ? 1 : 0, bestRank = bestScore ? (bestScore.ok ? 2 : bestScore.sane ? 1 : 0) : -1;
     if (rank > bestRank || (rank === bestRank && sc.score > bestScore.score)) { best = route; bestScore = sc; }
   };
-  for (const [count, n] of [[5, 3], [3, 2], [1, 2]]) {
-    const plans = Array.from({ length: n }, () => C.evadeWaypoints(here, hdg, Math.random, origin, count));
-    const tries = await Promise.allSettled(plans.map(w => evadeCandidate(here, hdg, w)));
-    tries.forEach((t, k) => { if (t.status === 'fulfilled') consider(t.value, plans[k]); });
-    if (bestScore && bestScore.ok) break;
+  for (const km of [100, 50]) {                                         // 50 km if 100 km runs into the sea
+    const tries = await Promise.allSettled(brgs.map(b => escapeCandidate(here, b, km)));
+    tries.forEach(t => { if (t.status === 'fulfilled') consider(t.value); });
+    if (bestScore && (bestScore.ok || bestScore.sane)) break;
   }
   evadeBusy = false;
-  if (!best || !(bestScore.ok || bestScore.sane)) {               // never hand over a route that doubles back
-    if (cont !== true) toast(best ? 'No clean way out from here yet. Drive on and press again' : 'Couldn\u2019t build an evade route, check your connection');
+  if (!best || !(bestScore.ok || bestScore.sane)) {                    // never hand over a route that doubles back
+    if (!carry) toast(best ? 'No clean way out from here yet. Drive on and press again' : 'Couldn\u2019t build an escape route, check your connection');
     if (nav) nav.extending = false; return;
   }
   $('toast').classList.remove('on');
-  const end = best.pts[best.pts.length - 1];
+  const end = best.pts[best.pts.length - 1], dir = C.compassName(C.bearing(here, end));
   best.pref = 'evade';
-  const dest = { name: 'Evade route', sub: '', lat: end[0], lon: end[1], evade: true, origin };
+  const dest = { name: 'Escape ' + dir, sub: '', lat: end[0], lon: end[1], evade: true, origin };
   if (wasSim) startSim(best, dest); else { stopSim(); startNav(best, dest, true); }
-  if (cont === true) say('Continuing away.', { urgent: false });
-  else say(`Evade route set. ${C.fmtDist(best.distance, S.units).say}, through streets only. Keep to the speed limit.`, { force: true });
+  if (cont === true) say('Continuing away.');
+  else say(`Escape route set, heading ${dir}. ${C.fmtDist(bestScore.gain, S.units).say} away, about ${C.fmtDur(best.duration).say}. Keep to the speed limit.`, { force: true });
 }
-$('evadeBtn').onclick = () => evade(false);
+let policeBusy = false;
+async function policeRoute() {
+  if (policeBusy) return; policeBusy = true;
+  const here = pos || mapCenter();
+  closeSheets(); toast('Finding the nearest police station…');
+  try {
+    const q = `[out:json][timeout:15];nwr(around:40000,${here[0].toFixed(6)},${here[1].toFixed(6)})[amenity=police];out center 40;`;
+    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) });
+    if (!r.ok) throw new Error('overpass ' + r.status);
+    const list = C.policeList((await r.json()).elements, here).slice(0, 4);
+    if (!list.length) throw new Error('none');
+    const tries = await Promise.allSettled(list.map(p => fetchRoute(here, p, 'fastest', true).then(route => ({ p, route }))));
+    const ok = tries.filter(t => t.status === 'fulfilled').map(t => t.value).sort((a, b) => a.route.duration - b.route.duration);
+    if (!ok.length) throw new Error('no route');
+    const { p, route } = ok[0];
+    $('toast').classList.remove('on');
+    if (sim) startSim(route, p); else { stopSim(); startNav(route, p, true); }
+    say(`Heading to ${p.name}, ${C.fmtDur(route.duration).say} away. If you're in danger, call triple zero.`, { force: true });
+  } catch (e) {
+    toast('Couldn\u2019t find a police station nearby. In danger? Call 000');
+    say(`I couldn't find a police station nearby. If you're in danger, call triple zero.`, { force: true });
+  } finally { policeBusy = false; }
+}
+$('evFar').onclick = () => evade(false);
+$('evPolice').onclick = () => policeRoute();
+$('evadeBtn').onclick = () => openSheet('evadeSheet');
 
 /* ---------- simulation (test a route from the couch) ---------- */
 function startSim(route, dest) {
@@ -700,7 +753,7 @@ function sayEta() {
 /* route preference pill: one tap flips fastest / shortest (and reroutes if driving) */
 function syncRoutePill() { $('prefBtn').textContent = nav && nav.evade ? 'New way' : (nav ? nav.route.pref : S.route) === 'shortest' ? 'Shortest' : 'Fastest'; }
 $('prefBtn').onclick = async () => {
-  if (nav && nav.evade) { evade(true); return; }
+  if (nav && nav.evade) { evade('new'); return; }
   S.route = (nav ? nav.route.pref : S.route) === 'shortest' ? 'fastest' : 'shortest'; save(); syncSettings();
   if (nav && pos) {
     toast(S.route === 'shortest' ? 'Switching to the shortest route…' : 'Switching to the fastest route…');

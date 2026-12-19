@@ -375,9 +375,9 @@
     return inside;
   }
   // Does the route drive back over road it already used (out-and-back)? Samples every 15 m on a coarse grid.
-  function selfOverlap(route, tol = 18, gap = 250) {
-    const step = 15, seen = new Map(), cell = tol;
-    for (let s = 0; s <= route.total; s += step) {
+  function selfOverlap(route, tol = 18, gap = 250, skip = 0) {
+    const step = route.total > 20000 ? 30 : 15, seen = new Map(), cell = tol;
+    for (let s = skip; s <= route.total; s += step) {
       const q = toXY(route, pointAt(route, s)), gx = Math.floor(q[0] / cell), gy = Math.floor(q[1] / cell);
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
         const hit = seen.get((gx + dx) + ',' + (gy + dy));
@@ -419,6 +419,35 @@
     return { ok, sane, score, gain, backtrack, uturns, turns, detour, overlap, miss };
   }
 
-  root.Core = { selfOverlap, waypointMiss, evadeWaypoints, wedgePolygon, inRing, evadeScore, smoothLine, pointAt, slice, radius3, corners, brakeDistance, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
+  /* ---------- escape far away (~100 km) ---------- */
+  // Grade a long escape route: it has to keep heading away from where Evade was pressed.
+  // The first couple of km may wiggle (getting out of your street onto a main road); after that it must not double back.
+  function escapeScore(route, origin, from = route.pts[0]) {
+    const startR = dist(origin, from);
+    let maxR = startR, backAfter = 0;
+    for (let i = 0; i < route.pts.length; i++) {
+      const r = dist(origin, route.pts[i]);
+      if (r > maxR) maxR = r;
+      if (route.cum[i] > 2000) backAfter = Math.max(backAfter, maxR - r);
+    }
+    const gain = dist(origin, route.pts[route.pts.length - 1]) - startR;
+    const detour = route.total / Math.max(1, gain);
+    const overlap = selfOverlap(route, 18, 400, 1500);              // drives back over its own road after leaving your area
+    const ok = !overlap && backAfter < 1500 && gain > 40000 && detour < 1.8;
+    const sane = !overlap && backAfter < 3000 && gain > 15000 && detour < 2.5;
+    const score = gain - backAfter * 3 - Math.max(0, route.total - gain) * 0.6 - (overlap ? 1e6 : 0);
+    return { ok, sane, score, gain, backAfter, detour, overlap };
+  }
+  const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+  const compassName = b => COMPASS[Math.round(((b % 360) + 360) % 360 / 45) % 8];
+  // Police stations from Overpass, nearest first
+  function policeList(elements, from) {
+    return (elements || []).map(e => {
+      const lat = e.lat != null ? e.lat : e.center && e.center.lat, lon = e.lon != null ? e.lon : e.center && e.center.lon, t = e.tags || {};
+      return { name: t.name || t['official_name'] || 'Police station', sub: [t['addr:street'] && ((t['addr:housenumber'] || '') + ' ' + t['addr:street']).trim(), t['addr:suburb'] || t['addr:city']].filter(Boolean).join(', '), lat, lon };
+    }).filter(p => p.lat != null && p.lon != null).sort((a, b) => dist(from, [a.lat, a.lon]) - dist(from, [b.lat, b.lon]));
+  }
+
+  root.Core = { escapeScore, compassName, policeList, selfOverlap, waypointMiss, evadeWaypoints, wedgePolygon, inRing, evadeScore, smoothLine, pointAt, slice, radius3, corners, brakeDistance, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof window !== 'undefined' ? window : globalThis);
