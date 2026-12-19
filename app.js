@@ -41,7 +41,7 @@ function initMap() {
     tintMap();
     map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addSource('route-alt', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    const lay = { 'line-cap': 'round', 'line-join': 'round' }, w = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, a, 17, b];
+    const lay = { 'line-cap': 'round', 'line-join': 'round' }, w = (a, b) => ['interpolate', ['exponential', 1.5], ['zoom'], 10, a, 17, b, 20, b * 3];
     map.addLayer({ id: 'route-alt', type: 'line', source: 'route-alt', layout: lay, paint: { 'line-color': '#4b525c', 'line-width': w(3, 9) } });
     map.addLayer({ id: 'route-glow', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#2f7bff', 'line-width': w(14, 44), 'line-blur': w(8, 22), 'line-opacity': 0.55 } });
     map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#2f7bff', 'line-width': w(5, 16) } });
@@ -63,8 +63,8 @@ function tintMap() {
     else if (l.type === 'line') {
       if (/water|river|stream|canal/.test(id)) set(id, 'line-color', '#0d2650');
       else if (/case|casing/.test(id)) set(id, 'line-color', '#050b18');
-      else if (/motorway|trunk|highway|primary|major/.test(id)) set(id, 'line-color', '#35507e');
-      else if (/road|street|secondary|tertiary|minor|service|tunnel|bridge|link|path|track/.test(id)) set(id, 'line-color', '#22345a');
+      else if (/motorway|trunk|highway|primary|major/.test(id)) { set(id, 'line-color', '#35507e'); set(id, 'line-width', ['interpolate', ['exponential', 1.6], ['zoom'], 10, 1, 15, 5, 18, 22, 21, 90]); }
+      else if (/road|street|secondary|tertiary|minor|service|tunnel|bridge|link|path|track/.test(id)) { set(id, 'line-color', '#22345a'); set(id, 'line-width', ['interpolate', ['exponential', 1.6], ['zoom'], 12, 0.5, 15, 3, 18, 14, 21, 60]); }
       else if (/boundary|admin/.test(id)) set(id, 'line-opacity', 0);
     } else if (l.type === 'symbol' && l.layout && l.layout['text-field']) {
       set(id, 'text-color', /place|city|town|suburb/.test(id) ? '#6f94c8' : '#7d8fb0'); set(id, 'text-halo-color', '#050b18'); set(id, 'text-halo-width', 1.5);
@@ -148,8 +148,8 @@ let zoomAdj = 0, autoZoom = 17.5; // pinch zoom is remembered on top of the auto
 function moveMap(force) {
   if (!map || !pos || (!follow && !force)) return;
   const kmh = speedMs * 3.6, tilt = S.tilt;
-  autoZoom = kmh < 25 ? 18.3 : kmh < 50 ? 17.9 : kmh < 80 ? 17.5 : 16.9; // close-in, steeply tilted: road ahead fills the screen
-  const zoom = Math.max(13, Math.min(19.5, autoZoom + zoomAdj));
+  autoZoom = kmh < 25 ? 19.4 : kmh < 50 ? 19 : kmh < 80 ? 18.6 : 18; // very close-in, steeply tilted: the road ahead fills the screen
+  const zoom = Math.max(13, Math.min(21, autoZoom + zoomAdj));
   map.easeTo({ center: [pos[1], pos[0]], zoom, bearing: tilt && heading != null ? heading : 0, pitch: tilt ? 66 : 0,
     padding: { top: tilt ? Math.round(window.innerHeight * 0.34) : 0, bottom: tilt ? 0 : 160, left: 0, right: 0 }, // arrow sits about two-thirds down, clear of the bottom bar
     duration: sim ? 1000 : 900, easing: t => t });
