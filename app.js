@@ -675,12 +675,35 @@ const Rec = window.Recorder ? window.Recorder(
   { toast, state: s => { const p = $('recPill'); p.dataset.s = s; p.classList.toggle('on', s !== 'off');
       p.querySelector('span').textContent = s === 'starting' ? 'Starting camera…' : s === 'saving' ? 'Saving…' : s === 'left' ? 'Save last recording' : 'REC · tap to stop'; } }) : null;
 function recStart() { if (Rec && S.rec && !Rec.on) Rec.start().catch(() => { toast('Couldn\u2019t start recording'); $('recPill').classList.remove('on'); }); }
-$('recPill').onclick = async () => {
-  const p = $('recPill');
-  if (p.dataset.s === 'on') Rec.stop();
-  else if (p.dataset.s === 'left') { const l = await Rec.leftovers(); p.classList.remove('on'); p.dataset.s = 'off'; for (const m of l) await Rec.saveSession(m.sid); }
+async function recStop() { const id = await Rec.stop(); if (id) { await renderRecs(id); openSheet('recSheet'); } }
+$('recPill').onclick = () => { const s = $('recPill').dataset.s; if (s === 'on') recStop(); else if (s === 'left') openRecs(); };
+const fmtMB = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB';
+async function renderRecs(fresh) {
+  const ls = Rec ? await Rec.list() : [];
+  $('recList').innerHTML = ls.length ? ls.map(m => {
+    const d = new Date(m.started), min = Math.max(1, Math.round(((m.ended || m.started) - m.started) / 60000));
+    return `<div class="recItem${m.sid === fresh ? ' fresh' : ''}" data-id="${esc(m.sid)}"><div class="recInfo"><b>${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b><span>${min} min \u2022 ${fmtMB(m.bytes || 0)}${m.exported ? ' \u2022 saved' : ''}</span></div>
+      <div class="recBtns"><button data-a="save">Save</button><button data-a="share">Share</button><button data-a="del" aria-label="Delete"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div></div>`;
+  }).join('') : '<p class="note">No recordings yet. Recording starts when you use Evade.</p>';
+  syncRecPill(ls);
+}
+function syncRecPill(ls) {
+  if (Rec && Rec.on) return;
+  const p = $('recPill'), n = ls.filter(m => !m.exported && (m.bytes || 0) > 0).length;
+  p.dataset.s = n ? 'left' : 'off'; p.classList.toggle('on', !!n);
+  p.querySelector('span').textContent = n === 1 ? '1 recording to save' : n + ' recordings to save';
+}
+async function openRecs() { await renderRecs(); openSheet('recSheet'); }
+$('recList').onclick = async e => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const id = b.closest('[data-id]').dataset.id;
+  if (b.dataset.a === 'save') { if (await Rec.saveToPhone(id)) toast('Saving to your Downloads\u2026'); }
+  else if (b.dataset.a === 'share') await Rec.share(id);
+  else if (b.dataset.a === 'del') { if (!confirm('Delete this recording? This can\u2019t be undone.')) return; await Rec.remove(id); }
+  setTimeout(renderRecs, 300);
 };
-if (Rec) setTimeout(async () => { if (!Rec.on && (await Rec.leftovers()).length) { const p = $('recPill'); p.dataset.s = 'left'; p.classList.add('on'); p.querySelector('span').textContent = 'Save last recording'; } }, 1500);
+$('recsBtn').onclick = () => openRecs();
+if (Rec) setTimeout(() => renderRecs(), 1500);
 $('evFar').onclick = () => { recStart(); evade(false); };
 $('evPolice').onclick = () => { recStart(); policeRoute(); };
 $('evadeBtn').onclick = () => openSheet('evadeSheet');
@@ -813,7 +836,7 @@ document.querySelectorAll('.sheet .x').forEach(g => g.onclick = dismiss);
 $('gear').onclick = () => openSheet('profileSheet');
 $('searchBar').onclick = () => openSheet('routesSheet');
 $('tripMain').onclick = () => sayEta();
-$('endBtn').onclick = () => { endNav(); if (Rec && Rec.on) Rec.stop(); };
+$('endBtn').onclick = () => { endNav(); if (Rec && Rec.on) recStop(); };
 
 $('searchForm').onsubmit = async e => {
   e.preventDefault();

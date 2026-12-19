@@ -72,6 +72,14 @@ body.evade #trip{border-color:rgba(239,68,68,.35)}
 #recPill[data-s="left"] i,#recPill[data-s="saving"] i,#recPill[data-s="starting"] i{animation:none;background:#93c5fd}
 body.nav #recPill{bottom:calc(84px + var(--safe-b))}
 @keyframes recBlink{50%{opacity:.2}}
+.recItem{display:flex;align-items:center;gap:10px;padding:12px 2px;border-bottom:1px solid var(--line)}
+.recItem.fresh{background:rgba(59,130,246,.10);border-radius:12px;padding:12px 10px}
+.recInfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.recInfo b{font-size:15px;font-weight:600}.recInfo span{font-size:13px;color:var(--dim)}
+.recBtns{display:flex;gap:6px}
+.recBtns button{height:38px;padding:0 12px;border-radius:10px;background:#1f2937;font-size:14px;font-weight:600;color:#fff}
+.recBtns button[data-a="save"]{background:var(--blue)}
+.recBtns button[data-a="del"]{color:#fca5a5;padding:0 11px}
 #recenter svg{width:20px;height:20px}
 
 /* bottom */
@@ -154,7 +162,7 @@ input:focus,select:focus{border-color:var(--blue)}
 .note a{color:#93c5fd}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<link rel="stylesheet" href="theme-nav.css?v=27">
+<link rel="stylesheet" href="theme-nav.css?v=28">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="nvArrowGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5aa2ff"/><stop offset="1" stop-color="#1b5cff"/></linearGradient></defs></svg>
@@ -219,6 +227,12 @@ input:focus,select:focus{border-color:var(--blue)}
   <p class="note">Records the road, you, your speed and the map while you drive, saved on this phone only. In danger? Call <a href="tel:000">000</a>.</p>
 </section>
 
+<section class="sheet" id="recSheet">
+  <h2>Recordings</h2>
+  <div id="recList"></div>
+  <p class="note">Kept in this app on your phone only, until you delete them. <b>Save</b> puts the video and GPS log in your Downloads. <b>Share</b> lets you save to Gallery, Files or Drive, or send it.</p>
+</section>
+
 <section class="sheet" id="profileSheet">
   <h2>Settings</h2>
   <div class="row"><label>Route</label><div class="seg" id="prefSeg"><button data-r="fastest">Fastest</button><button data-r="shortest">Shortest</button></div></div>
@@ -233,6 +247,7 @@ input:focus,select:focus{border-color:var(--blue)}
   <div class="row"><label>Car runs on</label><div class="seg" id="fuelSeg"><button data-f="petrol">Petrol</button><button data-f="diesel">Diesel</button><button data-f="ev">EV</button></div></div>
   <div class="row"><label>3D map</label><button class="toggle" id="t3d" aria-label="3D map"></button></div>
   <div class="row"><label>Record when Evade starts<small>Rear + front camera, sound, speed and map. Saved on this phone only</small></label><button class="toggle" id="tRec" aria-label="Record when Evade starts"></button></div>
+  <div class="row"><label>Recordings</label><button class="btn" id="recsBtn" style="width:auto;margin:0;height:40px;font-size:14px;padding:0 16px">View</button></div>
   <div class="row"><label>Keep screen on</label><button class="toggle" id="tWake" aria-label="Keep screen on"></button></div>
   <p class="note">Maps © OpenStreetMap, © CARTO. Routing by Valhalla and OSRM. Speed limits can be missing or out of date, so follow the road signs.</p>
 </section>
@@ -247,8 +262,8 @@ input:focus,select:focus{border-color:var(--blue)}
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="core.js?v=27"></script>
-<script src="rec.js?v=27"></script>
-<script src="app.js?v=27"></script>
+<script src="core.js?v=28"></script>
+<script src="rec.js?v=28"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>

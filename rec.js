@@ -69,7 +69,7 @@ const live = v => v && v.srcObject && v.readyState >= 2 && v.srcObject.getVideoT
 
 /* ---------- recorder ---------- */
 window.Recorder = function (getState, ui) {
-  let rec = null, sid = null, type = '', canvas = null, ctx = null, rear = null, front = null, mic = null, draw = null, log = [], lastLog = 0, startedAt = 0, metaT = 0, streams = [];
+  let bytes = 0, rec = null, sid = null, type = '', canvas = null, ctx = null, rear = null, front = null, mic = null, draw = null, log = [], lastLog = 0, startedAt = 0, metaT = 0, streams = [];
 
   async function openCams() {
     let rs = null, fs = null;
@@ -173,13 +173,16 @@ window.Recorder = function (getState, ui) {
       lastLog = Date.now();
       log.push([now.toISOString(), st.pos[0].toFixed(6), st.pos[1].toFixed(6), ((st.speedMs || 0) * 3.6).toFixed(1), st.heading != null ? Math.round(st.heading) : '', st.limitKmh || '', '"' + String(st.road || '').replace(/"/g, "'") + '"'].join(','));
     }
-    if (Date.now() - metaT > 10000) { metaT = Date.now(); putMeta({ sid, type, started: startedAt, log }).catch(() => {}); }
+    if (Date.now() - metaT > 10000) { metaT = Date.now(); meta().catch(() => {}); }
   }
+
+  const meta = extra => putMeta(Object.assign({ sid, type, started: startedAt, log, bytes, ended: Date.now(), exported: false }, extra));
 
   async function start() {
     if (rec) return true;
     if (!navigator.mediaDevices || !window.MediaRecorder) { ui.toast('Recording isn\u2019t supported on this browser'); return false; }
-    sid = 'r' + Date.now(); startedAt = Date.now(); log = []; lastLog = 0; metaT = 0;
+    sid = 'r' + Date.now(); startedAt = Date.now(); log = []; lastLog = 0; metaT = 0; bytes = 0;
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {} // ask the phone not to clear app storage
     ui.state('starting');
     const audio = await openCams();
     canvas = document.createElement('canvas'); ctx = canvas.getContext('2d');
@@ -191,44 +194,58 @@ window.Recorder = function (getState, ui) {
     try { rec = new MediaRecorder(out, type ? { mimeType: type, videoBitsPerSecond: 2500000 } : { videoBitsPerSecond: 2500000 }); }
     catch (e) { rec = new MediaRecorder(out); }
     type = rec.mimeType || type || 'video/webm';
-    rec.ondataavailable = e => { if (e.data && e.data.size) putChunk(sid, e.data).catch(() => {}); };
+    const my = sid; rec.ondataavailable = e => { if (e.data && e.data.size) { bytes += e.data.size; putChunk(my, e.data).catch(() => {}); } };
     rec.start(1000);
-    await putMeta({ sid, type, started: startedAt, log });
+    await meta();
     draw = setInterval(() => { try { size(); frame(); } catch (e) {} }, 1000 / 24);
     ui.state('on', { rear: !!rear, front: !!front, sound: !!audio });
     return true;
   }
 
   async function stop() {
-    if (!rec) return;
-    const r = rec; rec = null; clearInterval(draw); draw = null;
+    if (!rec) return null;
+    const r = rec, id = sid; rec = null; clearInterval(draw); draw = null;
     ui.state('saving');
     await new Promise(res => { r.onstop = res; try { r.stop(); } catch (e) { res(); } });
     streams.forEach(s => s.getTracks().forEach(t => t.stop())); streams = []; rear = front = mic = null;
-    await new Promise(res => setTimeout(res, 300)); // let the last chunk land in storage
-    await putMeta({ sid, type, started: startedAt, log }).catch(() => {});
-    await saveSession(sid);
-    ui.state('off');
+    await new Promise(res => setTimeout(res, 400)); // let the last chunk land in storage
+    await meta({ done: true }).catch(() => {});
+    sid = null; ui.state('off');
+    return id;
   }
 
-  async function saveSession(id) {
-    const metas = await allMeta(), m = metas.find(x => x.sid === id); if (!m) return false;
-    const parts = await chunksOf(id);
-    const name = 'codriver_' + stamp(new Date(m.started));
-    if (parts.length) download(new Blob(parts, { type: m.type }), name + '.' + extOf(m.type));
-    if (m.log && m.log.length) setTimeout(() => download(new Blob(['time,lat,lon,speed_kmh,heading,limit,road\n' + m.log.join('\n') + '\n'], { type: 'text/csv' }), name + '_gps.csv'), 1200);
-    setTimeout(() => wipe(id), 3000);
-    ui.toast(parts.length ? 'Recording saved to your phone\u2019s Downloads' : 'Nothing was recorded');
-    return true;
+  /* ---------- recordings kept in the app until you save or delete them ---------- */
+  async function list() {
+    let ms = []; try { ms = await allMeta(); } catch (e) {}
+    return ms.filter(m => m.sid !== sid).sort((a, b) => b.started - a.started);
   }
-
-  // a recording left over from a crash or a closed app
-  async function leftovers() {
-    try { return (await allMeta()).filter(m => m.sid !== sid).sort((a, b) => b.started - a.started); } catch (e) { return []; }
+  async function files(id) {
+    const m = (await allMeta()).find(x => x.sid === id); if (!m) return null;
+    const parts = await chunksOf(id), name = 'codriver_' + stamp(new Date(m.started));
+    return { m, name,
+      video: parts.length ? new File(parts, name + '.' + extOf(m.type), { type: (m.type || 'video/webm').split(';')[0] }) : null,
+      csv: m.log && m.log.length ? new File(['time,lat,lon,speed_kmh,heading,limit,road\n' + m.log.join('\n') + '\n'], name + '_gps.csv', { type: 'text/csv' }) : null };
   }
+  const mark = id => allMeta().then(ms => { const m = ms.find(x => x.sid === id); if (m) { m.exported = true; return putMeta(m); } }).catch(() => {});
+  async function saveToPhone(id) {
+    const f = await files(id); if (!f || !f.video) { ui.toast('This recording is empty'); return false; }
+    download(f.video, f.video.name);
+    if (f.csv) setTimeout(() => download(f.csv, f.csv.name), 900);
+    mark(id); return true;
+  }
+  async function share(id) {
+    const f = await files(id); if (!f || !f.video) { ui.toast('This recording is empty'); return false; }
+    const fs = [f.video].concat(f.csv ? [f.csv] : []);
+    if (navigator.canShare && navigator.canShare({ files: fs })) {
+      try { await navigator.share({ files: fs, title: 'Codriver recording' }); mark(id); return true; }
+      catch (e) { if (e && e.name === 'AbortError') return false; }
+    }
+    return saveToPhone(id);
+  }
+  const remove = id => wipe(id);
 
-  document.addEventListener('visibilitychange', () => { if (rec && document.visibilityState === 'hidden') { try { rec.requestData(); } catch (e) {} putMeta({ sid, type, started: startedAt, log }).catch(() => {}); } });
+  document.addEventListener('visibilitychange', () => { if (rec && document.visibilityState === 'hidden') { try { rec.requestData(); } catch (e) {} meta().catch(() => {}); } });
 
-  return { start, stop, saveSession, leftovers, get on() { return !!rec; } };
+  return { start, stop, list, files, saveToPhone, share, remove, get on() { return !!rec; } };
 };
 })();
