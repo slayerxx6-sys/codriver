@@ -256,6 +256,70 @@
     return false;
   }
 
-  root.Core = { destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
+  /* ---------- corner speeds + brake zones ---------- */
+  // position along the route at distance s (metres)
+  function pointAt(route, s) {
+    const c = route.cum, p = route.pts;
+    if (s <= 0) return p[0];
+    if (s >= route.total) return p[p.length - 1];
+    let lo = 0, hi = c.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= s) lo = m; else hi = m; }
+    const t = (s - c[lo]) / ((c[hi] - c[lo]) || 1);
+    return [p[lo][0] + (p[hi][0] - p[lo][0]) * t, p[lo][1] + (p[hi][1] - p[lo][1]) * t];
+  }
+  function slice(route, s0, s1) {
+    const out = [pointAt(route, s0)];
+    for (let i = 0; i < route.cum.length; i++) if (route.cum[i] > s0 && route.cum[i] < s1) out.push(route.pts[i]);
+    out.push(pointAt(route, s1));
+    return out;
+  }
+  // radius of the circle through three local-xy points (Infinity when straight)
+  function radius3(a, b, c) {
+    const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]), ca = Math.hypot(a[0] - c[0], a[1] - c[1]);
+    const area2 = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    return area2 < 1e-6 ? Infinity : (ab * bc * ca) / (2 * area2);
+  }
+  // Corners along a route with an advised speed from how tight they are.
+  // latG: comfortable sideways acceleration (m/s^2, ~0.3 g like road advisory signs). Junction turns are left to turn-by-turn.
+  function corners(route, opts = {}) {
+    const step = opts.step || 10, chord = opts.chord || 3, latG = opts.latG || 2.8, vMax = opts.vMax || 27.8, minLen = opts.minLen || 20;
+    const n = Math.floor(route.total / step);
+    if (n < 2 * chord + 2) return [];
+    const xy = [];
+    for (let i = 0; i <= n; i++) xy.push(toXY(route, pointAt(route, i * step)));
+    // skip the area around real junction turns, roundabouts, ramps, etc.
+    const junction = [];
+    route.steps.forEach((st, k) => { const d = describe(st); if (!d.minor && d.type !== 'arrive' && d.type !== 'depart' && !(d.type === 'continue' && d.icon === 'straight')) junction.push(route.stepAlong[k]); });
+    const nearJunction = s => junction.some(j => Math.abs(j - s) < 35);
+    const v = new Array(n + 1).fill(vMax);
+    for (let i = chord; i <= n - chord; i++) {
+      const s = i * step;
+      if (nearJunction(s)) continue;
+      const R = radius3(xy[i - chord], xy[i], xy[i + chord]);
+      v[i] = Math.min(vMax, Math.sqrt(latG * R));
+    }
+    // smooth: a corner is as slow as its tightest point nearby
+    const vs = v.map((_, i) => { let m = vMax; for (let j = Math.max(0, i - 2); j <= Math.min(n, i + 2); j++) m = Math.min(m, v[j]); return m; });
+    const out = [], slow = vMax * 0.9;
+    for (let i = 0; i <= n; i++) {
+      if (vs[i] >= slow) continue;
+      let j = i, apex = i;
+      while (j + 1 <= n && vs[j + 1] < slow) { j++; if (vs[j] < vs[apex]) apex = j; }
+      if ((j - i) * step >= minLen || vs[apex] < vMax * 0.6) {
+        const a0 = xy[Math.max(0, apex - chord)], a1 = xy[apex], a2 = xy[Math.min(n, apex + chord)];
+        const cross = (a1[0] - a0[0]) * (a2[1] - a1[1]) - (a1[1] - a0[1]) * (a2[0] - a1[0]);
+        out.push({ sStart: i * step, sApex: apex * step, sEnd: j * step, v: vs[apex], dir: cross > 0 ? 'left' : 'right' });
+      }
+      i = j;
+    }
+    return out;
+  }
+  // distance before the corner at which to start braking (reaction time + comfortable braking)
+  function brakeDistance(v0, vc, decel = 2.5, react = 1.0) {
+    if (v0 <= vc) return 0;
+    return v0 * react + (v0 * v0 - vc * vc) / (2 * decel);
+  }
+
+  root.Core = { pointAt, slice, radius3, corners, brakeDistance, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof window !== 'undefined' ? window : globalThis);

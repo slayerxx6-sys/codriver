@@ -11,7 +11,7 @@ const store = {
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 
 /* ---------- settings ---------- */
-const S = Object.assign({ voiceURI: '', voice: true, units: 'kmh', tol: 3, wake: true, tilt: true, car: '', fuel: 'petrol', route: 'fastest', noHwy: false, noToll: false, noFerry: false }, store.get('settings', {}));
+const S = Object.assign({ voiceURI: '', voice: true, units: 'kmh', tol: 3, wake: true, tilt: true, car: '', fuel: 'petrol', route: 'fastest', noHwy: false, noToll: false, noFerry: false, corners: true }, store.get('settings', {}));
 const save = () => store.set('settings', S);
 
 /* ---------- spoken guidance (plain, no companion) ---------- */
@@ -46,6 +46,10 @@ function initMap() {
     map.addLayer({ id: 'route-glow', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#2f7bff', 'line-width': w(14, 44), 'line-blur': w(8, 22), 'line-opacity': 0.55 } });
     map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#2f7bff', 'line-width': w(5, 16) } });
     map.addLayer({ id: 'route-core', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#8ec2ff', 'line-width': w(1.5, 4), 'line-opacity': 0.85 } });
+    map.addSource('brake', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addSource('corner', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'brake-zone', type: 'line', source: 'brake', layout: lay, paint: { 'line-color': '#ffb020', 'line-width': w(5, 16), 'line-opacity': 0.95 } });
+    map.addLayer({ id: 'corner-zone', type: 'line', source: 'corner', layout: lay, paint: { 'line-color': '#ff3b4a', 'line-width': w(5, 16), 'line-opacity': 0.95 } });
     mapReady = true;
     if (pendingLine) setLine(pendingLine[0], pendingLine[1]);
   });
@@ -380,7 +384,7 @@ $('rsInfo').onclick = e => {
 };
 function startNav(route, dest, quiet, noTick) {
   pendingRoute = null;
-  nav = { route, dest, k: 1, said: {}, off: 0, lastReroute: 0, s: 0, evade: !!dest.evade };
+  nav = { route, dest, k: 1, said: {}, off: 0, lastReroute: 0, s: 0, evade: !!dest.evade, corners: S.corners ? C.corners(route) : [], cornerSaid: new Set() };
   document.body.classList.toggle('evade', nav.evade);
   setLine(route.pts, null); setDest(dest);
   follow = true; $('recenter').classList.remove('on');
@@ -393,7 +397,7 @@ function startNav(route, dest, quiet, noTick) {
 function endNav(silent) {
   stopSim();
   nav = null; pendingRoute = null; options = null;
-  setLine(null, null); setDest(null);
+  setLine(null, null); setDest(null); clearCorner();
   $('then').style.display = 'none'; document.body.classList.remove('nav', 'evade');
   renderIdle();
   if (!silent) toast('Route ended');
@@ -423,6 +427,7 @@ function renderNav(s) {
   const remain = Math.max(0, r.total - s), secs = r.duration * (remain / Math.max(1, r.total)), rd = C.fmtDist(remain, S.units);
   $('tripBig').textContent = clock(Date.now() + secs * 1000);
   $('tripSub').textContent = `${C.fmtDur(secs).short.trim()} • ${rd.n} ${rd.u}`;
+  cornerTick(s);
   // voice prompts
   if (k !== nav.k) { nav.k = k; nav.said = {}; }
   if (desc.minor || !pos) return;
@@ -520,6 +525,43 @@ function startSim(route, dest) {
 }
 function stopSim() { if (sim) { clearInterval(sim); sim = null; lastFix = null; } }
 
+/* ---------- corner speeds + brake zones ---------- */
+let cornerShown = '';
+function setCornerLines(brake, corner) {
+  if (!mapReady) return;
+  map.getSource('brake').setData(lineData(brake));
+  map.getSource('corner').setData(lineData(corner));
+}
+function clearCorner() { $('corner').classList.remove('on'); $('speed').classList.remove('corner'); if (cornerShown) { cornerShown = ''; setCornerLines(null, null); } }
+function cornerTick(s) {
+  if (!nav || !nav.corners || !nav.corners.length || !pos) { clearCorner(); return; }
+  const c = nav.corners.find(c => c.sEnd > s);
+  if (!c || c.sStart - s > 1500) { clearCorner(); return; }
+  const capMs = limit ? limit.kmh / 3.6 : Infinity;                // never advise above the posted limit
+  const vAdv = Math.min(c.v, capMs), v0 = speedMs;
+  const toCorner = Math.max(0, c.sStart - s);
+  const bd = C.brakeDistance(v0, vAdv), bStart = c.sStart - bd;
+  const need = v0 > vAdv + 1.4;                                   // more than ~5 km/h over the corner speed
+  const show = toCorner < Math.max(600, bd + v0 * 4) || s >= c.sStart;
+  if (!show) { clearCorner(); return; }
+  const adv = Math.max(5, Math.round(toUnit(vAdv * 3.6) / 5) * 5), d = C.fmtDist(toCorner, S.units);
+  $('cornerV').textContent = adv;
+  $('cornerD').textContent = s >= c.sStart ? 'now' : `${d.n} ${d.u}`;
+  $('corner').classList.add('on');
+  $('corner').classList.toggle('hot', need);
+  $('corner').classList.toggle('left', c.dir === 'left');
+  $('speed').classList.toggle('corner', need && s >= bStart - v0 * 3); // flash the speedometer when it's time to slow down
+  const key = `${Math.round(Math.max(s, bStart) / 5)}|${c.sApex}|${need}`;
+  if (key !== cornerShown) {
+    cornerShown = key;
+    setCornerLines(need && bStart < c.sStart ? C.slice(nav.route, Math.max(s, bStart), c.sStart) : null, C.slice(nav.route, Math.max(s, c.sStart), c.sEnd));
+  }
+  if (need && s >= bStart - v0 * 2 && !nav.cornerSaid.has(c.sApex)) {
+    nav.cornerSaid.add(c.sApex);
+    say(`Corner ahead, slow to ${adv}.`, { urgent: true });
+  }
+}
+
 function sayEta() {
   if (!nav) return;
   const r = nav.route, remain = Math.max(0, r.total - nav.s), secs = r.duration * remain / Math.max(1, r.total);
@@ -590,7 +632,7 @@ $('rsSim').onclick = () => { if (!pendingRoute) return; const { route, dest } = 
 /* settings UI */
 function syncSettings() {
   document.querySelectorAll('#prefSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === S.route));
-  $('tHwy').classList.toggle('on', S.noHwy); $('tToll').classList.toggle('on', S.noToll); $('tFerry').classList.toggle('on', S.noFerry);
+  $('tCorner').classList.toggle('on', S.corners); $('tHwy').classList.toggle('on', S.noHwy); $('tToll').classList.toggle('on', S.noToll); $('tFerry').classList.toggle('on', S.noFerry);
   syncRoutePill();
   $('tVoice').classList.toggle('on', S.voice); $('tWake').classList.toggle('on', S.wake); $('t3d').classList.toggle('on', S.tilt);
   document.querySelectorAll('#unitSeg button').forEach(b => b.classList.toggle('on', b.dataset.u === S.units));
@@ -601,6 +643,7 @@ function syncSettings() {
 }
 $('prefSeg').onclick = e => { const b = e.target.closest('[data-r]'); if (b) { S.route = b.dataset.r; save(); syncSettings(); } };
 $('tHwy').onclick = () => { S.noHwy = !S.noHwy; save(); syncSettings(); };
+$('tCorner').onclick = () => { S.corners = !S.corners; save(); syncSettings(); if (nav) { nav.corners = S.corners ? C.corners(nav.route) : []; if (!S.corners) clearCorner(); } };
 $('tToll').onclick = () => { S.noToll = !S.noToll; save(); syncSettings(); };
 $('tFerry').onclick = () => { S.noFerry = !S.noFerry; save(); syncSettings(); };
 $('voicePick').onchange = () => { S.voiceURI = $('voicePick').value; save(); say(`In 300 metres, turn left.`, { force: true }); };

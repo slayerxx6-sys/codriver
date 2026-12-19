@@ -76,6 +76,25 @@ body.nav #speed { top: calc(176px + var(--safe-t)); }
   box-shadow: 0 4px 14px rgba(0, 0, 0, .55);
 }
 
+/* ---------- corner advice chip + flashing speedometer ---------- */
+#corner {
+  position: fixed; left: 14px; top: calc(140px + var(--safe-t)); z-index: 450;
+  display: none; align-items: center; gap: 8px; height: 46px; padding: 0 14px 0 12px; border-radius: 16px;
+  color: #ffd27a; font-size: 13px;
+}
+body.nav #corner { top: calc(302px + var(--safe-t)); }
+#corner.on { display: flex; }
+#corner svg { width: 20px; height: 20px; }
+#corner.left svg { transform: scaleX(-1); }
+#corner b { font-size: 22px; font-weight: 700; color: #ffd27a; letter-spacing: -.02em; }
+#corner span { color: #c3cddd; }
+#corner.hot { border-color: rgba(255, 176, 32, .6); box-shadow: 0 0 18px rgba(255, 176, 32, .35), 0 12px 34px rgba(0, 0, 0, .55); }
+#speed.corner #spdBox::before { background: conic-gradient(#ffb020, #ffd21c, #ffb020); animation: nvFlash .45s ease-in-out infinite alternate; filter: drop-shadow(0 0 10px rgba(255, 176, 32, .9)); }
+#speed.corner #spdBox { animation: nvGlow .45s ease-in-out infinite alternate; }
+#speed.corner.over #spdBox::before { background: conic-gradient(#ff3b4a, #ff6b77, #ff3b4a); filter: drop-shadow(0 0 10px rgba(255, 59, 74, .9)); }
+@keyframes nvFlash { from { opacity: 1; } to { opacity: .2; } }
+@keyframes nvGlow { from { box-shadow: 0 0 0 0 rgba(255, 176, 32, 0), 0 12px 34px rgba(0, 0, 0, .55); } to { box-shadow: 0 0 26px 4px rgba(255, 176, 32, .55), 0 12px 34px rgba(0, 0, 0, .55); } }
+
 /* ---------- right side buttons ---------- */
 #evadeBtn {
   right: 14px; bottom: calc(98px + var(--safe-b));
@@ -123,4 +142,5 @@ body.nav .maplibregl-ctrl-bottom-left { bottom: calc(84px + var(--safe-b)) !impo
   #spd { font-size: 34px; }
   #limit { width: 46px; height: 46px; font-size: 16px; border-width: 5px; right: -10px; top: -8px; }
   body.nav #speed { top: calc(150px + var(--safe-t)); }
+  body.nav #corner { top: calc(256px + var(--safe-t)); }
 }

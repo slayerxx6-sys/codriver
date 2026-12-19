@@ -138,9 +138,10 @@ input:focus,select:focus{border-color:var(--blue)}
 .me{width:40px;height:40px;pointer-events:none}
 .me svg{width:40px;height:40px}
 .dest{width:16px;height:16px;border-radius:50%;background:#fff;border:4px solid var(--blue)}
+#corner{display:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<link rel="stylesheet" href="theme-nav.css?v=14">
+<link rel="stylesheet" href="theme-nav.css?v=15">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="nvArrowGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5aa2ff"/><stop offset="1" stop-color="#1b5cff"/></linearGradient></defs></svg>
@@ -156,6 +157,7 @@ input:focus,select:focus{border-color:var(--blue)}
   <div id="spdBox" class="card"><span id="spd">0</span><span id="spdUnit">km/h</span></div>
   <div id="limit"></div>
 </div>
+<div id="corner" class="card" aria-live="polite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V12a6 6 0 0 1 6-6h6"/><path d="M15 3l3 3-3 3"/></svg><b id="cornerV"></b><span id="cornerD"></span></div>
 <button id="evadeBtn" class="card" aria-label="Evade"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l5-6-4-4 6-6"/><path d="M11 4h5v5"/><path d="M14 14l6 6"/></svg>Evade</button>
 <button id="recenter" class="card" aria-label="Re-centre"><svg viewBox="0 0 24 24"><path d="M12 3l7 18-7-4-7 4z" fill="#f2f4f7"/></svg></button>
 
@@ -199,6 +201,7 @@ input:focus,select:focus{border-color:var(--blue)}
 <section class="sheet" id="profileSheet">
   <h2>Settings</h2>
   <div class="row"><label>Route</label><div class="seg" id="prefSeg"><button data-r="fastest">Fastest</button><button data-r="shortest">Shortest</button></div></div>
+  <div class="row"><label>Corner speed advice<small>Advised speed and brake zone before bends</small></label><button class="toggle" id="tCorner" aria-label="Corner speed advice"></button></div>
   <div class="row"><label>Avoid motorways</label><button class="toggle" id="tHwy" aria-label="Avoid motorways"></button></div>
   <div class="row"><label>Avoid tolls</label><button class="toggle" id="tToll" aria-label="Avoid tolls"></button></div>
   <div class="row"><label>Avoid ferries</label><button class="toggle" id="tFerry" aria-label="Avoid ferries"></button></div>
@@ -222,7 +225,7 @@ input:focus,select:focus{border-color:var(--blue)}
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="core.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="core.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>
