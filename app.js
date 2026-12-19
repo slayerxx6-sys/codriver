@@ -52,7 +52,8 @@ function initMap() {
   const userMove = e => { if (e.originalEvent) { follow = false; $('recenter').classList.add('on'); } };
   map.on('dragstart', userMove); map.on('rotatestart', userMove);
   map.touchZoomRotate.disableRotation(); // two-finger pinch only zooms, so it never knocks the map off follow mode
-  map.on('zoomend', e => { if (e.originalEvent) zoomAdj = Math.max(-4, Math.min(2, map.getZoom() - autoZoom)); });
+  map.on('zoomstart', e => { if (e.originalEvent) userZooming = true; });
+  map.on('zoomend', e => { if (e.originalEvent) { zoomAdj = Math.max(-4, Math.min(2, map.getZoom() - autoZoom)); camZ = map.getZoom(); } userZooming = false; });
 }
 function tintMap() {
   const set = (id, prop, v) => { try { map.setPaintProperty(id, prop, v); } catch (e) {} };
@@ -134,25 +135,64 @@ function onFix(lat, lon, spd, hdg, acc, fromSim) {
   if (!lastFix || C.dist(lastFix.p, p) > 3 || now - lastFix.t > 3000) lastFix = { p, t: now };
   pos = p;
   if (!fromSim) store.set('lastPos', p);
-  if (map) {
-    if (!meMarker) meMarker = new maplibregl.Marker({ element: el('me', meHTML), rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([lon, lat]).addTo(map);
-    else meMarker.setLngLat([lon, lat]);
-    if (heading != null) meMarker.setRotation(heading);
-  }
-  moveMap();
+  if (map && !meMarker) meMarker = new maplibregl.Marker({ element: el('me', meHTML), rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([lon, lat]).addTo(map);
+  glideTo(p);
   updateSpeed();
   maybeFetchLimit();
   if (nav) navTick(acc); else renderIdle();
 }
 let zoomAdj = 0, autoZoom = 17.5; // pinch zoom is remembered on top of the automatic speed-based zoom
-function moveMap(force) {
-  if (!map || !pos || (!follow && !force)) return;
+function camTarget() {
   const kmh = speedMs * 3.6, tilt = S.tilt;
   autoZoom = kmh < 25 ? 19.4 : kmh < 50 ? 19 : kmh < 80 ? 18.6 : 18; // very close-in, steeply tilted: the road ahead fills the screen
-  const zoom = Math.max(13, Math.min(21, autoZoom + zoomAdj));
-  map.easeTo({ center: [pos[1], pos[0]], zoom, bearing: tilt && heading != null ? heading : 0, pitch: tilt ? 66 : 0,
-    padding: { top: tilt ? Math.round(window.innerHeight * 0.34) : 0, bottom: tilt ? 0 : 160, left: 0, right: 0 }, // arrow sits about two-thirds down, clear of the bottom bar
-    duration: sim ? 1000 : 900, easing: t => t });
+  return { zoom: Math.max(13, Math.min(21, autoZoom + zoomAdj)), pitch: tilt ? 66 : 0, tilt,
+    padding: { top: tilt ? Math.round(window.innerHeight * 0.34) : 0, bottom: tilt ? 0 : 160, left: 0, right: 0 } }; // arrow sits about two-thirds down, clear of the bottom bar
+}
+// one-off camera moves (start/end route, re-centre, settings): a short eased move
+let camBusyUntil = 0;
+function moveMap(force) {
+  if (!map || !pos || (!follow && !force)) return;
+  const c = camTarget(), p = disp || pos, b = c.tilt && dispH != null ? dispH : 0;
+  camBusyUntil = performance.now() + 950;
+  map.easeTo({ center: [p[1], p[0]], zoom: c.zoom, bearing: b, pitch: c.pitch, padding: c.padding, duration: 900 });
+  camZ = c.zoom; camP = c.pitch;
+  kick();
+}
+/* smooth motion: the arrow glides between GPS fixes and the map follows it every frame */
+let userZooming = false, disp = null, dispH = null, glide = null, lastGlideAt = 0, raf = 0, camZ = null, camP = null;
+const angDelta = (a, b) => ((b - a + 540) % 360) - 180;
+function glideTo(p) {
+  const now = performance.now();
+  const dur = lastGlideAt ? Math.max(300, Math.min(1500, now - lastGlideAt)) : 0;
+  lastGlideAt = now;
+  glide = { from: disp || p, to: p, t0: now, dur };
+  if (!dur) disp = p;
+  kick();
+}
+function kick() { if (!raf) raf = requestAnimationFrame(frame); }
+function frame(now) {
+  raf = 0;
+  if (!map || !glide) return;
+  const k = glide.dur ? Math.min(1, (now - glide.t0) / glide.dur) : 1;
+  const a = glide.from, b = glide.to;
+  disp = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+  let turning = false;
+  if (heading != null) {
+    if (dispH == null) dispH = heading;
+    const d = angDelta(dispH, heading);
+    if (Math.abs(d) > 0.3) { dispH = (dispH + d * 0.12 + 360) % 360; turning = true; } else dispH = heading;
+  }
+  if (meMarker) { meMarker.setLngLat([disp[1], disp[0]]); if (dispH != null) meMarker.setRotation(dispH); }
+  let settling = false;
+  if (follow && !userZooming && now > camBusyUntil) {
+    const c = camTarget();
+    if (camZ == null) camZ = map.getZoom();
+    if (camP == null) camP = map.getPitch();
+    camZ += (c.zoom - camZ) * 0.06; camP += (c.pitch - camP) * 0.08;
+    settling = Math.abs(c.zoom - camZ) > 0.01 || Math.abs(c.pitch - camP) > 0.1;
+    map.jumpTo({ center: [disp[1], disp[0]], zoom: camZ, bearing: c.tilt && dispH != null ? dispH : 0, pitch: camP, padding: c.padding });
+  }
+  if (k < 1 || turning || settling || now <= camBusyUntil) kick();
 }
 
 /* ---------- speed + limit ---------- */
