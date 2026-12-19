@@ -49,6 +49,8 @@ function initMap() {
   });
   const userMove = e => { if (e.originalEvent) { follow = false; $('recenter').classList.add('on'); } };
   map.on('dragstart', userMove); map.on('rotatestart', userMove);
+  map.touchZoomRotate.disableRotation(); // two-finger pinch only zooms, so it never knocks the map off follow mode
+  map.on('zoomend', e => { if (e.originalEvent) zoomAdj = Math.max(-4, Math.min(2, map.getZoom() - autoZoom)); });
 }
 function tintMap() {
   const set = (id, prop, v) => { try { map.setPaintProperty(id, prop, v); } catch (e) {} };
@@ -140,12 +142,14 @@ function onFix(lat, lon, spd, hdg, acc, fromSim) {
   maybeFetchLimit();
   if (nav) navTick(acc); else renderIdle();
 }
+let zoomAdj = 0, autoZoom = 17.5; // pinch zoom is remembered on top of the automatic speed-based zoom
 function moveMap(force) {
   if (!map || !pos || (!follow && !force)) return;
-  const kmh = speedMs * 3.6, tilt = S.tilt && (nav || kmh > 10) && heading != null;
-  const zoom = nav ? (kmh < 40 ? 17 : kmh < 80 ? 16.2 : 15.4) : (kmh < 30 ? 16.5 : 15.8);
-  map.easeTo({ center: [pos[1], pos[0]], zoom, bearing: tilt ? heading : 0, pitch: tilt ? 62 : 0,
-    padding: { top: tilt ? Math.round(window.innerHeight * 0.42) : 0, bottom: tilt ? 60 : 160, left: 0, right: 0 },
+  const kmh = speedMs * 3.6, tilt = S.tilt;
+  autoZoom = kmh < 25 ? 18 : kmh < 50 ? 17.6 : kmh < 80 ? 17 : 16.3; // Waze-style: street level in town, a bit wider on the highway
+  const zoom = Math.max(13, Math.min(19.5, autoZoom + zoomAdj));
+  map.easeTo({ center: [pos[1], pos[0]], zoom, bearing: tilt && heading != null ? heading : 0, pitch: tilt ? 60 : 0,
+    padding: { top: tilt ? Math.round(window.innerHeight * 0.45) : 0, bottom: tilt ? 40 : 160, left: 0, right: 0 },
     duration: sim ? 1000 : 900, easing: t => t });
 }
 
