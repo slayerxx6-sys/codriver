@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Codriver">
+<title>Codriver</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0b0d10; --card:rgba(20,23,28,.92); --card2:#1a1e24; --line:rgba(255,255,255,.07);
+  --ink:#f2f4f7; --dim:#8b929c; --blue:#3b82f6; --red:#ef4444;
+  --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 Inter,system-ui,-apple-system,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+input,select{-webkit-user-select:text;user-select:text}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+#map{position:fixed;inset:0;background:var(--bg)}
+.maplibregl-ctrl-attrib{background:transparent!important;color:#4b525c!important;font-size:10px}
+.maplibregl-ctrl-attrib a{color:#5b636e!important}
+.maplibregl-ctrl-attrib-button{filter:invert(1) opacity(.35)}
+.maplibregl-ctrl-top-right{top:var(--safe-t)!important}
+.card{background:var(--card);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--line)}
+
+/* navigating only */
+.navOnly{display:none!important}
+body.nav .navOnly{display:flex!important}
+body.nav .idleOnly{display:none!important}
+
+/* instruction */
+#top{position:fixed;left:12px;right:12px;top:calc(12px + var(--safe-t));z-index:500;border-radius:20px;padding:14px 18px;align-items:center;gap:14px}
+#top svg{width:44px;height:44px;flex:none}
+#top>div{min-width:0}
+#tDist{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.1}
+#tVerb{font-size:14px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tRoad{font-size:17px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tRoad:empty{display:none}
+#then{position:fixed;left:24px;top:calc(117px + var(--safe-t));z-index:499;border-radius:0 0 12px 12px;padding:6px 10px;font-size:13px;color:var(--dim);display:none;align-items:center;gap:6px;background:var(--card2)}
+#then svg{width:18px;height:18px}
+
+/* speed */
+#speed{position:fixed;left:12px;bottom:calc(92px + var(--safe-b));z-index:450;display:flex;align-items:center;gap:8px}
+#spdBox{width:64px;height:64px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#spd{font-size:24px;font-weight:600;line-height:1}
+#spdUnit{font-size:10px;color:var(--dim);margin-top:2px}
+#speed.over #spdBox{background:var(--red);border-color:var(--red)}
+#speed.over #spdUnit{color:#fde2e2}
+#limit{width:44px;height:44px;border-radius:50%;background:#fff;border:4px solid var(--red);color:#111;display:none;align-items:center;justify-content:center;font-size:16px;font-weight:700}
+#limit.on{display:flex}
+
+#evadeBtn{position:fixed;right:12px;bottom:calc(92px + var(--safe-b));z-index:450;height:48px;padding:0 16px 0 12px;border-radius:24px;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:#fca5a5}
+#evadeBtn svg{width:20px;height:20px}
+body.evade #evadeBtn{display:none}
+body.evade #trip{border-color:rgba(239,68,68,.35)}
+.maplibregl-ctrl-bottom-left{bottom:calc(160px + var(--safe-b))!important}
+#recenter{position:fixed;right:12px;bottom:calc(148px + var(--safe-b));z-index:450;width:48px;height:48px;border-radius:50%;display:none;align-items:center;justify-content:center}
+#recenter.on{display:flex}
+#recenter svg{width:20px;height:20px}
+
+/* bottom */
+#bottom{position:fixed;left:12px;right:12px;bottom:calc(12px + var(--safe-b));z-index:470;display:flex;gap:8px}
+#searchBar{flex:1;height:64px;border-radius:20px;display:flex;align-items:center;gap:12px;padding:0 20px;font-size:17px;color:var(--dim);text-align:left}
+#searchBar svg{width:20px;height:20px;flex:none}
+.round{width:64px;height:64px;border-radius:20px;display:flex;align-items:center;justify-content:center;flex:none}
+.round svg{width:22px;height:22px}
+#trip{flex:1;height:64px;border-radius:20px;align-items:center;padding:0 8px 0 20px;gap:10px}
+#tripMain{flex:1;min-width:0}
+#tripBig{font-size:20px;font-weight:600;line-height:1.1}
+#tripSub{font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#prefBtn{height:40px;padding:0 14px;border-radius:12px;background:var(--card2);font-size:14px;font-weight:500;flex:none}
+#endBtn{width:48px;height:48px;border-radius:14px;background:rgba(239,68,68,.14);color:var(--red);display:flex;align-items:center;justify-content:center;flex:none}
+#endBtn svg{width:18px;height:18px}
+
+/* sheets */
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:900;display:none}
+#scrim.on{display:block}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:950;background:#121519;border-radius:24px 24px 0 0;
+  padding:20px 20px calc(20px + var(--safe-b));max-height:88vh;overflow:auto;transform:translateY(105%);transition:transform .25s ease}
+.sheet.on{transform:none}
+.sheet .x{position:absolute;right:14px;top:14px;width:40px;height:40px;border-radius:50%;background:var(--card2);display:flex;align-items:center;justify-content:center;color:var(--dim)}
+.sheet .x svg{width:16px;height:16px}
+.sheet h2{font-size:22px;font-weight:600;letter-spacing:-.01em;margin:4px 0 16px;padding-right:50px}
+.sheet h3{font-size:12px;font-weight:500;color:var(--dim);margin:24px 0 4px;text-transform:none}
+input[type=text],select{width:100%;height:52px;border-radius:14px;border:1px solid var(--line);background:var(--card2);color:var(--ink);padding:0 16px;font-size:17px;outline:none;font-family:inherit}
+input:focus,select:focus{border-color:var(--blue)}
+.btn{height:52px;padding:0 20px;border-radius:14px;background:var(--blue);font-weight:600;font-size:16px;color:#fff;width:100%;margin-top:8px}
+.btn.ghost{background:transparent;color:var(--dim);font-weight:500}
+.list{margin-top:6px;display:flex;flex-direction:column}
+.item{display:flex;align-items:center;gap:12px;text-align:left;width:100%;min-height:60px;padding:8px 2px;border-bottom:1px solid var(--line)}
+.item .t{font-weight:500}
+.item .s{font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .d{margin-left:auto;font-size:14px;color:var(--dim);flex:none}
+.item>div{min-width:0}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.chip{height:36px;padding:0 14px;border-radius:999px;background:var(--card2);font-size:14px;color:#c9ced6}
+.chip.on{background:var(--blue);color:#fff}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.opt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:14px;border-radius:16px;background:var(--card2);border:2px solid transparent}
+.opt.on{border-color:var(--blue)}
+.opt.off{opacity:.45}
+.opt .k{font-size:13px;color:var(--dim)}
+.opt b{font-size:24px;font-weight:600;letter-spacing:-.02em}
+.opt span:not(.k){font-size:13px;color:var(--dim);white-space:nowrap}
+.opt em{font-style:normal;font-size:12px;color:var(--blue);margin-top:4px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;border-bottom:1px solid var(--line)}
+.row label{flex:1}
+.row small{display:block;color:var(--dim);font-size:12px}
+.seg{display:flex;background:var(--card2);border-radius:10px;padding:3px}
+.seg button{height:34px;padding:0 12px;border-radius:8px;font-size:14px;font-weight:500;color:var(--dim)}
+.seg button.on{background:#2a2f37;color:var(--ink)}
+.toggle{width:50px;height:30px;border-radius:15px;background:#2a2f37;position:relative;flex:none;transition:background .2s}
+.toggle::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .2s}
+.toggle.on{background:var(--blue)}
+.toggle.on::after{left:23px}
+.note{font-size:12px;color:var(--dim);margin-top:12px;line-height:1.5}
+#toast{position:fixed;left:50%;top:calc(14px + var(--safe-t));transform:translate(-50%,-160%);z-index:1000;background:var(--card2);padding:10px 16px;border-radius:999px;font-size:14px;transition:transform .25s;max-width:90vw;text-align:center}
+#toast.on{transform:translate(-50%,0)}
+
+/* start */
+#start{position:fixed;inset:0;z-index:1100;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;text-align:center;gap:8px}
+#start.off{display:none}
+#start h1{font-size:34px;font-weight:600;letter-spacing:-.02em;margin:0}
+#start p{color:var(--dim);margin:0 0 24px;font-size:15px}
+#start .btn{width:auto;padding:0 40px;border-radius:999px}
+#start small{position:absolute;bottom:calc(24px + var(--safe-b));left:32px;right:32px;color:#4b525c;font-size:12px}
+
+/* markers */
+.me{width:40px;height:40px;pointer-events:none}
+.me svg{width:40px;height:40px}
+.dest{width:16px;height:16px;border-radius:50%;background:#fff;border:4px solid var(--blue)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="top" class="card navOnly">
+  <svg id="tArrow" viewBox="0 0 64 64"></svg>
+  <div><div id="tDist"></div><div id="tVerb"></div><div id="tRoad"></div></div>
+</div>
+<div id="then">Then <svg id="thenArrow" viewBox="0 0 64 64"></svg></div>
+
+<div id="speed">
+  <div id="spdBox" class="card"><span id="spd">0</span><span id="spdUnit">km/h</span></div>
+  <div id="limit"></div>
+</div>
+<button id="evadeBtn" class="card" aria-label="Evade"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l5-6-4-4 6-6"/><path d="M11 4h5v5"/><path d="M14 14l6 6"/></svg>Evade</button>
+<button id="recenter" class="card" aria-label="Re-centre"><svg viewBox="0 0 24 24"><path d="M12 3l7 18-7-4-7 4z" fill="#f2f4f7"/></svg></button>
+
+<div id="bottom">
+  <button id="searchBar" class="card idleOnly"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg>Where to?</button>
+  <button id="gear" class="card round idleOnly" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+  <div id="trip" class="card navOnly">
+    <div id="tripMain"><div id="tripBig"></div><div id="tripSub"></div></div>
+    <button id="prefBtn">Fastest</button>
+    <button id="endBtn" aria-label="End route"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+</div>
+
+<div id="scrim"></div>
+
+<section class="sheet" id="routesSheet">
+  <h2>Where to?</h2>
+  <form id="searchForm" autocomplete="off"><input type="text" id="q" placeholder="Search a place or address" enterkeyhint="search"></form>
+  <div class="chips" id="nearChips">
+    <button class="chip" data-cat="fuel" id="fuelChip">Fuel</button>
+    <button class="chip" data-cat="coffee">Coffee</button>
+    <button class="chip" data-cat="food">Food</button>
+    <button class="chip" data-cat="toilets">Toilets</button>
+    <button class="chip" data-cat="parking">Parking</button>
+  </div>
+  <div id="movingNote" class="note" style="display:none">Typing is locked while you're moving.</div>
+  <h3 id="resultsLabel" style="display:none">Results</h3>
+  <div class="list" id="results"></div>
+  <h3 id="recentLabel">Recent</h3>
+  <div class="list" id="recents"></div>
+</section>
+
+<section class="sheet" id="routeSheet">
+  <h2 id="rsTitle">Route</h2>
+  <div class="note" id="rsSub" style="margin:-10px 0 14px"></div>
+  <div id="rsInfo"></div>
+  <button class="btn" id="rsGo" style="margin-top:18px">Start</button>
+  <button class="btn ghost" id="rsSim">Simulate drive</button>
+</section>
+
+<section class="sheet" id="profileSheet">
+  <h2>Settings</h2>
+  <div class="row"><label>Route</label><div class="seg" id="prefSeg"><button data-r="fastest">Fastest</button><button data-r="shortest">Shortest</button></div></div>
+  <div class="row"><label>Avoid motorways</label><button class="toggle" id="tHwy" aria-label="Avoid motorways"></button></div>
+  <div class="row"><label>Avoid tolls</label><button class="toggle" id="tToll" aria-label="Avoid tolls"></button></div>
+  <div class="row"><label>Avoid ferries</label><button class="toggle" id="tFerry" aria-label="Avoid ferries"></button></div>
+  <div class="row"><label>Voice directions</label><button class="toggle" id="tVoice" aria-label="Voice directions"></button></div>
+  <div class="row"><label>Voice</label><select id="voicePick" style="width:180px;height:40px;font-size:14px"></select></div>
+  <div class="row"><label>Units</label><div class="seg" id="unitSeg"><button data-u="kmh">km/h</button><button data-u="mph">mph</button></div></div>
+  <div class="row"><label>Speed warning<small>Over the limit by</small></label><div class="seg" id="tolSeg"><button data-t="0">0</button><button data-t="3">3</button><button data-t="5">5</button></div></div>
+  <div class="row"><label>Car runs on</label><div class="seg" id="fuelSeg"><button data-f="petrol">Petrol</button><button data-f="diesel">Diesel</button><button data-f="ev">EV</button></div></div>
+  <div class="row"><label>3D map</label><button class="toggle" id="t3d" aria-label="3D map"></button></div>
+  <div class="row"><label>Keep screen on</label><button class="toggle" id="tWake" aria-label="Keep screen on"></button></div>
+  <p class="note">Maps © OpenStreetMap, © CARTO. Routing by Valhalla and OSRM. Speed limits can be missing or out of date, so follow the road signs.</p>
+</section>
+
+<div id="toast"></div>
+
+<div id="start">
+  <h1>Codriver</h1>
+  <p>Fastest or shortest. Nothing else.</p>
+  <button class="btn" id="startBtn">Start</button>
+  <small>Set your destination before you drive and follow road signs over the app.</small>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

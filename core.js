@@ -1,0 +1,261 @@
+/* Codriver core: pure helpers (no DOM). Loaded in the browser as a global, and by node for tests. */
+(function (root) {
+  const R = 6371000, D2R = Math.PI / 180;
+
+  function dist(a, b) { // [lat,lon]
+    const dLat = (b[0] - a[0]) * D2R, dLon = (b[1] - a[1]) * D2R;
+    const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * D2R) * Math.cos(b[0] * D2R) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+  }
+  function bearing(a, b) {
+    const y = Math.sin((b[1] - a[1]) * D2R) * Math.cos(b[0] * D2R);
+    const x = Math.cos(a[0] * D2R) * Math.sin(b[0] * D2R) - Math.sin(a[0] * D2R) * Math.cos(b[0] * D2R) * Math.cos((b[1] - a[1]) * D2R);
+    return (Math.atan2(y, x) / D2R + 360) % 360;
+  }
+  function angDiff(a, b) { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
+
+  /* Route model: points [[lat,lon]], local xy projection, cumulative metres */
+  function buildRoute(osrmRoute) {
+    const pts = osrmRoute.geometry.coordinates.map(c => [c[1], c[0]]);
+    const lat0 = pts[0][0], lon0 = pts[0][1], kx = Math.cos(lat0 * D2R) * 111320, ky = 110540;
+    const xy = pts.map(p => [(p[1] - lon0) * kx, (p[0] - lat0) * ky]);
+    const cum = [0];
+    for (let i = 1; i < xy.length; i++) cum.push(cum[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
+    const steps = [];
+    osrmRoute.legs.forEach(l => l.steps.forEach(s => steps.push(s)));
+    const route = { pts, xy, cum, total: cum[cum.length - 1], duration: osrmRoute.duration, distance: osrmRoute.distance, steps, lat0, lon0, kx, ky, hint: 0 };
+    // along-route distance of each maneuver
+    let j = 0;
+    route.stepAlong = steps.map(s => {
+      const ml = [s.maneuver.location[1], s.maneuver.location[0]];
+      const m = toXY(route, ml);
+      let best = Infinity, bj = j;
+      for (let k = j; k < xy.length; k++) {
+        const d = Math.hypot(xy[k][0] - m[0], xy[k][1] - m[1]);
+        if (d < best) { best = d; bj = k; }
+        if (best < 1 && d > 200) break;
+      }
+      j = bj;
+      return cum[bj];
+    });
+    return route;
+  }
+  function toXY(route, p) { return [(p[1] - route.lon0) * route.kx, (p[0] - route.lat0) * route.ky]; }
+
+  // Snap a position to the route. Returns {i, d (lateral m), s (along m)}
+  function snap(route, p, full) {
+    const q = toXY(route, p), xy = route.xy, n = xy.length;
+    let lo = 0, hi = n - 2;
+    if (!full) { lo = Math.max(0, route.hint - 40); hi = Math.min(n - 2, route.hint + 400); }
+    let best = { d: Infinity, i: 0, s: 0 };
+    for (let i = lo; i <= hi; i++) {
+      const a = xy[i], b = xy[i + 1], vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy;
+      let t = L2 ? ((q[0] - a[0]) * vx + (q[1] - a[1]) * vy) / L2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      const px = a[0] + t * vx, py = a[1] + t * vy, d = Math.hypot(q[0] - px, q[1] - py);
+      if (d < best.d) best = { d, i, s: route.cum[i] + t * Math.sqrt(L2) };
+    }
+    if (!full && best.d > 80 && n > 2) return snap(route, p, true);
+    route.hint = best.i;
+    return best;
+  }
+
+  // Which step is next given along distance s
+  function nextStepIndex(route, s) {
+    for (let k = 1; k < route.steps.length; k++) if (route.stepAlong[k] > s + 3) return k;
+    return route.steps.length - 1;
+  }
+
+  const ORD = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
+  function describe(step) {
+    const m = step.maneuver, type = m.type, mod = m.modifier || 'straight';
+    const side = mod.includes('left') ? 'left' : mod.includes('right') ? 'right' : '';
+    let road = step.name || step.ref || '';
+    if ((type === 'off ramp' || type === 'on ramp' || type === 'fork') && step.destinations) road = 'towards ' + step.destinations.split(',')[0];
+    let verb, minor = false, icon = mod;
+    const turnVerb = mod === 'uturn' ? 'make a U-turn' : mod === 'straight' ? 'continue straight'
+      : mod.startsWith('slight') ? 'bear ' + side : mod.startsWith('sharp') ? 'turn sharp ' + side : 'turn ' + side;
+    switch (type) {
+      case 'depart': verb = 'head off'; minor = true; break;
+      case 'arrive': verb = 'arrive at your destination'; icon = 'arrive'; break;
+      case 'merge': verb = side ? 'merge ' + side : 'merge'; break;
+      case 'on ramp': verb = side ? 'take the ramp on the ' + side : 'take the ramp'; break;
+      case 'off ramp': verb = side ? 'take the exit on the ' + side : 'take the exit'; break;
+      case 'fork': verb = side ? 'keep ' + side : 'keep straight'; break;
+      case 'roundabout': case 'rotary': case 'roundabout turn':
+        verb = m.exit ? 'at the roundabout, take the ' + (ORD[m.exit] || m.exit + 'th') + ' exit' : 'go through the roundabout';
+        icon = 'roundabout'; break;
+      case 'exit roundabout': case 'exit rotary': verb = 'exit the roundabout'; minor = true; break;
+      case 'ferry': verb = 'board the ferry'; icon = 'straight'; break;
+      case 'new name': case 'notification': verb = 'continue'; minor = true; icon = 'straight'; break;
+      case 'continue': verb = turnVerb; minor = mod === 'straight'; break;
+      default: verb = turnVerb; // turn, end of road, use lane
+    }
+    return { verb, road, minor, icon, type };
+  }
+
+  function parseMaxspeed(v) {
+    if (!v) return null;
+    v = String(v).trim().toLowerCase();
+    const n = parseFloat(v);
+    if (!isNaN(n)) return { kmh: v.includes('mph') ? Math.round(n * 1.609344) : Math.round(n), mph: v.includes('mph') ? n : null };
+    if (/:urban/.test(v)) return { kmh: 50, mph: null };
+    if (/:rural/.test(v)) return { kmh: 100, mph: null };
+    if (/:motorway/.test(v)) return { kmh: 110, mph: null };
+    if (/:living_street/.test(v)) return { kmh: 10, mph: null };
+    return null;
+  }
+
+  // Choose the way the driver is most likely on, from Overpass "out tags geom"
+  function pickWay(elements, p, heading) {
+    let best = null, bestScore = Infinity;
+    for (const w of elements || []) {
+      if (!w.geometry || w.geometry.length < 2) continue;
+      for (let i = 0; i < w.geometry.length - 1; i++) {
+        const a = [w.geometry[i].lat, w.geometry[i].lon], b = [w.geometry[i + 1].lat, w.geometry[i + 1].lon];
+        const d = pointSegDist(p, a, b);
+        let pen = 0;
+        if (heading != null) { const segB = bearing(a, b); const mis = Math.min(angDiff(segB, heading), angDiff((segB + 180) % 360, heading)); pen = mis / 90 * 25; }
+        if (d + pen < bestScore) { bestScore = d + pen; best = w; }
+      }
+    }
+    return best;
+  }
+  function pointSegDist(p, a, b) {
+    const kx = Math.cos(p[0] * D2R) * 111320, ky = 110540;
+    const ax = (a[1] - p[1]) * kx, ay = (a[0] - p[0]) * ky, bx = (b[1] - p[1]) * kx, by = (b[0] - p[0]) * ky;
+    const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy;
+    let t = L2 ? -(ax * vx + ay * vy) / L2 : 0; t = Math.max(0, Math.min(1, t));
+    return Math.hypot(ax + t * vx, ay + t * vy);
+  }
+
+  /* Formatting */
+  function fmtDist(m, units) {
+    if (units === 'mph') {
+      const mi = m / 1609.344;
+      if (mi < 0.1) { const ft = Math.max(50, Math.round(m * 3.28084 / 50) * 50); return { n: String(ft), u: 'ft', say: ft + ' feet' }; }
+      const v = mi < 10 ? mi.toFixed(1) : String(Math.round(mi));
+      return { n: v, u: 'mi', say: v + (v === '1.0' ? ' mile' : ' miles') };
+    }
+    if (m < 1000) { const r = m < 100 ? Math.max(10, Math.round(m / 10) * 10) : Math.round(m / 50) * 50; if (r < 1000) return { n: String(r), u: 'm', say: r + ' metres' }; }
+    const km = m / 1000, v = km < 10 ? km.toFixed(1) : String(Math.round(km));
+    return { n: v, u: 'km', say: v + (v === '1.0' ? ' kilometre' : ' kilometres') };
+  }
+  function fmtDur(sec) {
+    const min = Math.max(1, Math.round(sec / 60));
+    if (min < 60) return { short: min + ' min', say: min + (min === 1 ? ' minute' : ' minutes') };
+    const h = Math.floor(min / 60), mm = min % 60;
+    return { short: h + ' h ' + (mm ? mm + ' min' : ''), say: h + (h === 1 ? ' hour' : ' hours') + (mm ? ' ' + mm + ' minutes' : '') };
+  }
+
+  /* Voice command parser → {intent, ...} */
+  const CATS = [
+    ['ev', /\b(ev|charg(er|ing)|supercharger|plug in)\b/],
+    ['fuel', /\b(fuel|petrol|gas station|gas|servo|diesel|servos)\b/],
+    ['coffee', /\b(coffee|cafe|café|latte|flat white)\b/],
+    ['food', /\b(food|eat|hungry|maccas|mcdonald'?s|kfc|burger|lunch|dinner|breakfast|restaurant|drive.?thru)\b/],
+    ['toilets', /\b(toilet|toilets|bathroom|loo|restroom|dunny)\b/],
+    ['parking', /\b(parking|car park|park the car|carpark)\b/]
+  ];
+  const HAZ = [
+    ['police', /\b(police|cops?|copper|booze bus|rbt|highway patrol)\b/],
+    ['camera', /\b(speed camera|camera|red light camera)\b/],
+    ['crash', /\b(crash|accident|collision|smash|prang)\b/],
+    ['works', /\b(road ?works|construction|lane closed|works)\b/],
+    ['traffic', /\b(traffic|jam|congestion|stand ?still|banked up)\b/],
+    ['hazard', /\b(hazard|pothole|debris|animal|kangaroo|roo|object on the road|flood|flooding|something on the road)\b/]
+  ];
+  function parseCommand(raw) {
+    const t = (raw || '').toLowerCase().replace(/[?.!,]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!t) return { intent: 'none' };
+    if (/\b(stop|cancel|end|exit|quit)\b.*\b(navigation|navigating|route|routing|guidance|trip|directions)\b/.test(t)) return { intent: 'end' };
+    if (/\b(unmute|voice on|start talking|you can talk)\b/.test(t)) return { intent: 'unmute' };
+    if (/\b(mute|be quiet|shut up|stop talking|quiet please|silence)\b/.test(t)) return { intent: 'mute' };
+    const rep = /\b(report|there'?s an?|there is an?|there are|there'?s some|watch out|heads up|look out|mark)\b/.test(t);
+    if (rep) for (const [k, re] of HAZ) if (re.test(t)) return { intent: 'report', hazard: k };
+    if (/\b(find|nearest|closest|nearby|i need|need|where can i|where'?s the|where is the|stop for|looking for|get some|grab)\b/.test(t))
+      for (const [k, re] of CATS) if (re.test(t)) return { intent: 'find', category: k };
+    const nav = t.match(/\b(?:take me to|navigate to|directions to|drive to|go to|head to|get me to|let'?s go to|route to|take us to|i want to go to|how do i get to)\s+(?:the\s+)?(.+)$/);
+    if (nav && nav[1].length > 1) return { intent: 'navigate', query: nav[1] };
+    if (/\b(how long|how far|eta|time left|distance left|are we there|when (will|do|are) (we|i)|what time (will|do) (we|i)|arrive)\b/.test(t)) return { intent: 'eta' };
+    if (/\b(speed limit|the limit|limit here)\b/.test(t)) return { intent: 'limit' };
+    if (/\b(where am i|what road|which road|what street|where are we)\b/.test(t)) return { intent: 'where' };
+    if (/\b(next turn|what'?s next|next instruction|where do i turn)\b/.test(t)) return { intent: 'next' };
+    return { intent: 'chat', text: raw.trim() };
+  }
+
+  // Pull a JSON object out of an AI reply
+  function extractJSON(text) {
+    if (!text) return null;
+    const a = text.indexOf('{'), b = text.lastIndexOf('}');
+    if (a < 0 || b <= a) return null;
+    try { return JSON.parse(text.slice(a, b + 1)); } catch (e) { return null; }
+  }
+
+  /* Valhalla (supports shortest-distance routing) -> the OSRM-shaped route the rest of the app uses */
+  function decode6(str) {
+    const out = []; let i = 0, lat = 0, lon = 0;
+    while (i < str.length) {
+      for (const k of [0, 1]) {
+        let b, shift = 0, res = 0;
+        do { b = str.charCodeAt(i++) - 63; res |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+        const d = (res & 1) ? ~(res >> 1) : (res >> 1);
+        if (k === 0) lat += d; else lon += d;
+      }
+      out.push([lon / 1e6, lat / 1e6]);
+    }
+    return out;
+  }
+  const VT = {
+    1: ['depart', 'straight'], 2: ['depart', 'right'], 3: ['depart', 'left'], 4: ['arrive', 'straight'], 5: ['arrive', 'right'], 6: ['arrive', 'left'],
+    7: ['new name', 'straight'], 8: ['continue', 'straight'], 9: ['turn', 'slight right'], 10: ['turn', 'right'], 11: ['turn', 'sharp right'],
+    12: ['turn', 'uturn'], 13: ['turn', 'uturn'], 14: ['turn', 'sharp left'], 15: ['turn', 'left'], 16: ['turn', 'slight left'],
+    17: ['on ramp', 'straight'], 18: ['on ramp', 'right'], 19: ['on ramp', 'left'], 20: ['off ramp', 'right'], 21: ['off ramp', 'left'],
+    22: ['fork', 'straight'], 23: ['fork', 'right'], 24: ['fork', 'left'], 25: ['merge', 'straight'], 37: ['merge', 'right'], 38: ['merge', 'left'],
+    26: ['roundabout', 'straight'], 27: ['exit roundabout', 'straight'], 28: ['ferry', 'straight'], 29: ['notification', 'straight']
+  };
+  function fromValhalla(trip) {
+    const coords = [], steps = [];
+    trip.legs.forEach((leg, li) => {
+      const pts = decode6(leg.shape), base = coords.length - (li ? 1 : 0);
+      coords.push(...(li ? pts.slice(1) : pts));
+      leg.maneuvers.forEach(m => {
+        if (li && (m.type === 1 || m.type === 2 || m.type === 3)) return;
+        const [type, modifier] = VT[m.type] || ['continue', 'straight'];
+        const toward = m.sign && m.sign.exit_toward_elements && m.sign.exit_toward_elements.map(e => e.text).join(', ');
+        steps.push({ name: (m.street_names && m.street_names[0]) || (m.begin_street_names && m.begin_street_names[0]) || '', destinations: toward || undefined,
+          maneuver: { type, modifier, exit: m.roundabout_exit_count, location: coords[Math.min(coords.length - 1, base + m.begin_shape_index)] },
+          distance: m.length * 1000, duration: m.time });
+      });
+    });
+    return { geometry: { coordinates: coords }, distance: trip.summary.length * 1000, duration: trip.summary.time, legs: [{ steps }] };
+  }
+
+  /* Evade plan: a zig-zag of turn points heading away from the start (along the way you're facing) */
+  function destPoint(p, brg, m) {
+    const d = m / R, b = brg * D2R, la = p[0] * D2R, lo = p[1] * D2R;
+    const la2 = Math.asin(Math.sin(la) * Math.cos(d) + Math.cos(la) * Math.sin(d) * Math.cos(b));
+    const lo2 = lo + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(la), Math.cos(d) - Math.sin(la) * Math.sin(la2));
+    return [la2 / D2R, ((lo2 / D2R + 540) % 360) - 180];
+  }
+  function evadePlan(origin, heading, rnd = Math.random) {
+    let base = heading == null ? rnd() * 360 : heading, side = rnd() < 0.5 ? 1 : -1, p = origin;
+    const legs = [450 + rnd() * 250, 650 + rnd() * 300, 850 + rnd() * 350, 1100 + rnd() * 400, 1400 + rnd() * 500];
+    const pts = [];
+    for (const len of legs) {
+      base = (base + (rnd() - 0.5) * 30 + 360) % 360;          // overall direction drifts a little
+      const b = (base + side * (40 + rnd() * 30) + 360) % 360;   // then a hard left or right off it
+      side = -side;                                              // zig, then zag
+      p = destPoint(p, b, len); pts.push(p);
+    }
+    return pts;
+  }
+  // true if the route comes back near where it started (after leaving)
+  function loopsBack(route, origin, near = 220, after = 500) {
+    for (let i = 0; i < route.pts.length; i++) if (route.cum[i] > after && dist(route.pts[i], origin) < near) return true;
+    return false;
+  }
+
+  root.Core = { destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
+  if (typeof module !== 'undefined') module.exports = root.Core;
+})(typeof window !== 'undefined' ? window : globalThis);
