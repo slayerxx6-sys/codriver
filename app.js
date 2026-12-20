@@ -79,10 +79,10 @@ function initMap() {
     if (!follow && S.tilt) map.easeTo({ pitch: pitchFor(map.getZoom(), 66), duration: 400 }); // browsing the map: flatten or tilt to suit the zoom
   });
 }
-const ROAD = '#22355a', ROAD_EDGE = '#3a5a8f'; // one colour for every street, with a fine lighter edge
+const ROAD = '#2e384c', ROAD_EDGE = '#7d889c'; // one colour for every street, with a silver edge (racing theme)
 // road width in pixels by road class (OpenMapTiles 'class'), growing smoothly with zoom
-const RW = { motorway: [2, 10, 42, 112, 294], trunk: [1.8, 9, 36, 98, 260], primary: [1.6, 8, 31, 84, 224], secondary: [1.3, 7, 25, 67, 182],
-  tertiary: [1, 6, 21, 56, 151], minor: [0.6, 3.6, 14, 36, 98], service: [0.3, 1.9, 8.4, 22, 59], track: [0.2, 1, 4.2, 11, 31], path: [0.2, 0.9, 3.5, 10, 25] };
+const RW = { motorway: [2.4, 12, 52, 140, 370], trunk: [2.2, 11, 46, 124, 330], primary: [2, 10, 40, 108, 290], secondary: [1.6, 8.5, 32, 86, 232],
+  tertiary: [1.2, 7, 26, 70, 190], minor: [0.7, 4.5, 18, 46, 124], service: [0.3, 2.2, 10, 26, 70], track: [0.2, 1, 4.2, 11, 31], path: [0.2, 0.9, 3.5, 10, 25] }; // main roads wider than side streets
 const RZ = [12, 15, 17, 19, 21];
 function roadWidth(fallback, edge = 0) { // fallback: which size to use when the map data has no class; edge: extra px for the road-edge layer
   const W_ = (c, k) => RW[c][k] + (k ? edge * (k + 1) / 2 : 0);
@@ -103,10 +103,10 @@ function tintMap() {
   const setL = (id, prop, v) => { try { map.setLayoutProperty(id, prop, v); } catch (e) {} };
   for (const l of map.getStyle().layers) {
     const id = l.id, src = l['source-layer'] || '';
-    if (l.type === 'background') set(id, 'background-color', '#050b18');
+    if (l.type === 'background') set(id, 'background-color', '#0a1224');
     else if (l.type === 'fill') {
-      set(id, 'fill-color', /water/.test(id) ? '#081a36' : /building/.test(id) ? '#0b1528' : '#071022');
-      if (/building/.test(id)) { set(id, 'fill-translate', [0, 0]); set(id, 'fill-outline-color', '#0b1528'); set(id, 'fill-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 15.5, 0.7]); } // flat and quiet
+      set(id, 'fill-color', /water/.test(id) ? '#0a1d3c' : /building/.test(id) ? '#0d162b' : '#0a1224');
+      if (/building/.test(id)) { set(id, 'fill-translate', [0, 0]); set(id, 'fill-outline-color', '#0d162b'); set(id, 'fill-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 15.5, 0.7]); } // flat and quiet
     } else if (l.type === 'line') {
       const isRoad = src === 'transportation' || /road|street|highway|motorway|trunk|primary|secondary|tertiary|minor|service|tunnel|bridge|link|path|track/.test(id);
       if (/rail/.test(id)) { set(id, 'line-color', '#141c2c'); set(id, 'line-width', ['interpolate', ['linear'], ['zoom'], 13, 0.5, 18, 2, 21, 4]); continue; } // railways: a faint thin line, never a street
@@ -114,7 +114,7 @@ function tintMap() {
       if (/water|river|stream|canal/.test(id) || src === 'waterway') set(id, 'line-color', '#0d2650');
       else if (/boundary|admin/.test(id) || src === 'boundary') set(id, 'line-opacity', 0);
       else if (isRoad && /case|casing|outline/.test(id)) {                  // a fine lighter edge on every street: bends ahead read clearly
-        set(id, 'line-color', ROAD_EDGE); set(id, 'line-opacity', 1); set(id, 'line-width', roadWidth(roadGuess(id), 1.2));
+        set(id, 'line-color', ROAD_EDGE); set(id, 'line-opacity', 1); set(id, 'line-width', roadWidth(roadGuess(id), 2.2));
         setL(id, 'line-join', 'round'); setL(id, 'line-cap', 'round');
       }
       else if (isRoad) {

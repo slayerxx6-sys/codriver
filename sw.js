@@ -1,6 +1,6 @@
 /* Codriver service worker: app shell offline, everything live data straight from the network */
-const CACHE = 'codriver-v38';
-const SHELL = ['./', 'index.html', 'app.js', 'core.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'theme-nav.css', 'icons/arrow.png', 'rec.js'];
+const CACHE = 'codriver-v39';
+const SHELL = ['./', 'index.html', 'app.js', 'core.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'theme-nav.css', 'icons/arrow.png', 'rec.js', 'theme-racing.css', 'fonts/kanit-ExtraBoldItalic.woff', 'fonts/kanit-SemiBoldItalic.woff', 'fonts/kanit-MediumItalic.woff'];
 const LIBS = ['https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL).then(() => c.addAll(LIBS).catch(() => {}))).then(() => self.skipWaiting()));

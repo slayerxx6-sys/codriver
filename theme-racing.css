@@ -1,0 +1,181 @@
+/* Codriver: 90s street-racing anime theme (visual only).
+   Loaded after theme-nav.css. Delete the <link> to theme-racing.css to go back to the previous look.
+   Only appearance is changed here: no ids, classes, layout positions or behaviour. */
+
+@font-face { font-family: "CDRace"; src: url("fonts/kanit-ExtraBoldItalic.woff") format("woff"); font-weight: 800; font-style: italic; font-display: swap; }
+@font-face { font-family: "CDRace"; src: url("fonts/kanit-SemiBoldItalic.woff") format("woff"); font-weight: 600; font-style: italic; font-display: swap; }
+@font-face { font-family: "CDRace"; src: url("fonts/kanit-MediumItalic.woff") format("woff"); font-weight: 500; font-style: italic; font-display: swap; }
+
+:root {
+  --rc-navy: #0a1224;
+  --rc-panel: #0c1428;
+  --rc-panel2: #111b33;
+  --rc-red: #e01f2f;
+  --rc-red2: #ff3a48;
+  --rc-silver: linear-gradient(160deg, #eef2f8 0%, #8f99ab 28%, #e3e8f0 50%, #6c7688 74%, #cfd6e2 100%);
+  --rc-ink: #f4f6fb;
+  --rc-dim: #aeb7c8;
+  --rc-blue: #5ea8ff;
+  --rc-font: "CDRace", "Kanit", Inter, system-ui, sans-serif;
+  /* textures */
+  --rc-halftone: radial-gradient(circle, rgba(255, 255, 255, .075) 0.9px, transparent 1.3px);
+  --rc-stripes: repeating-linear-gradient(-60deg, var(--rc-red) 0 7px, transparent 7px 14px);
+}
+html, body { background: var(--rc-navy); }
+#map { background: var(--rc-navy); }
+
+/* a little darker at the top and bottom so the panels read over the map */
+body::before { background: linear-gradient(180deg, rgba(5, 9, 20, .75) 0%, rgba(5, 9, 20, 0) 24%, rgba(5, 9, 20, 0) 62%, rgba(5, 9, 20, .85) 100%); }
+
+/* ---------- racing panel: angled corners, metallic silver frame, dark navy fill, halftone ---------- */
+#top, #corner, #evadeBtn, #recenter, #trip, #searchBar, #gear, #prefBtn, #endBtn, #then, #toast, #recPill {
+  --c: 14px;                                              /* size of the cut corners */
+  position: relative; isolation: isolate;
+  background: var(--rc-silver) !important; border: 0 !important; border-radius: 0 !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important;
+  clip-path: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c));
+  font-family: var(--rc-font); font-style: italic;
+}
+#top, #corner, #evadeBtn, #recenter, #then, #toast, #recPill { position: fixed; }
+#top::before, #corner::before, #evadeBtn::before, #recenter::before, #trip::before, #searchBar::before, #gear::before,
+#prefBtn::before, #endBtn::before, #then::before, #toast::before, #recPill::before {
+  content: ""; position: absolute; inset: 2px; z-index: -1; pointer-events: none;
+  clip-path: polygon(calc(var(--c) - 1px) 0, 100% 0, 100% calc(100% - var(--c) + 1px), calc(100% - var(--c) + 1px) 100%, 0 100%, 0 calc(var(--c) - 1px));
+  background: var(--rc-halftone) 0 0 / 5px 5px, linear-gradient(180deg, var(--rc-panel2), var(--rc-panel) 60%, #070d1c);
+}
+/* red racing stripes in a corner */
+#top::after, #trip::after, #evadeBtn::after, #corner::after, #searchBar::after {
+  content: ""; position: absolute; pointer-events: none; z-index: -1;
+}
+
+/* ---------- top instruction panel ---------- */
+#top { --c: 22px; }
+#top::after {           /* stripes top-left, red speed streaks + halftone fading in on the right */
+  inset: 2px;
+  background:
+    var(--rc-stripes) 0 0 / 78px 18px no-repeat,
+    repeating-linear-gradient(-12deg, transparent 0 9px, rgba(224, 31, 47, .55) 9px 11px, transparent 11px 23px, rgba(224, 31, 47, .28) 23px 24px) right 0 top 0 / 46% 100% no-repeat,
+    radial-gradient(circle, rgba(224, 31, 47, .55) 1px, transparent 1.6px) right 0 top 0 / 6px 6px;
+  -webkit-mask: linear-gradient(90deg, #000 0 72px, transparent 72px calc(100% - 170px), rgba(0, 0, 0, .9) 100%);
+  mask: linear-gradient(90deg, #000 0 72px, transparent 72px calc(100% - 170px), rgba(0, 0, 0, .9) 100%);
+}
+#top > div { position: relative; }
+#top svg { filter: drop-shadow(0 0 12px rgba(80, 150, 255, .8)); }
+#tDist { font-family: var(--rc-font); font-weight: 800; font-style: italic; font-size: 40px; letter-spacing: -.01em; color: #fff;
+  line-height: 1.05; text-shadow: 2px 2px 0 #000, 0 0 14px rgba(255, 255, 255, .12); }
+#tVerb { font-family: var(--rc-font); font-weight: 500; font-style: italic; font-size: 19px; color: #e3e8f1; margin-top: 2px; text-shadow: 1px 1px 0 #000; }
+#tRoad { font-family: var(--rc-font); font-weight: 800; font-style: italic; font-size: 25px; color: var(--rc-blue); letter-spacing: -.01em; line-height: 1.15;
+  text-shadow: 2px 2px 0 #02060f, 0 0 12px rgba(94, 168, 255, .55); }
+#then { --c: 8px; background: linear-gradient(180deg, #ff4a58, #b3121f) !important; color: #fff; font-weight: 600; }
+#then::before { background: linear-gradient(180deg, #e8263a, #9d0f1b); }
+
+/* ---------- speedometer: retro racing gauge ---------- */
+#spdBox {
+  border: 0 !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  background:
+    repeating-linear-gradient(-58deg, var(--rc-red) 0 6px, transparent 6px 12px) center bottom / 100% 21% no-repeat,
+    radial-gradient(circle at 50% 38%, #18223c 0%, #0b1226 62%, #060a17 100%) !important;
+  box-shadow: 0 0 0 3px #0b1020, 0 0 0 5px #b9c2d1, 0 0 0 6px #4f586a, 0 10px 26px rgba(0, 0, 0, .65), inset 0 0 18px rgba(0, 0, 0, .8) !important;
+}
+#spdBox::after {        /* red tick marks round the dial (270 degrees), longer every fourth */
+  content: ""; position: absolute; inset: 7px; border-radius: 50%; pointer-events: none;
+  background:
+    repeating-conic-gradient(from 225deg, #ff3a48 0 1.6deg, transparent 1.6deg 22.5deg),
+    repeating-conic-gradient(from 225deg, rgba(255, 90, 100, .6) 0 1deg, transparent 1deg 5.625deg);
+  -webkit-mask: radial-gradient(circle, transparent 0 74%, #000 75% 100%), conic-gradient(from 225deg, #000 0 270deg, transparent 270deg);
+  -webkit-mask-composite: source-in; mask-composite: intersect;
+  mask: radial-gradient(circle, transparent 0 74%, #000 75% 100%), conic-gradient(from 225deg, #000 0 270deg, transparent 270deg);
+}
+#spdBox::before {        /* outer ring: steel normally, amber flashing before a corner, red over the limit */
+  inset: 2px; padding: 3px;
+  background: conic-gradient(from 210deg, #4a5466, #c9d1dd, #4a5466, #9aa4b5, #4a5466);
+  filter: none;
+}
+#speed.over #spdBox { background:
+    repeating-linear-gradient(-58deg, #ff3a48 0 6px, transparent 6px 12px) center bottom / 100% 21% no-repeat,
+    radial-gradient(circle at 50% 38%, #4a0c16 0%, #22050b 70%) !important; }
+#speed.over #spdBox::before { background: conic-gradient(#ff3a48, #ff8a94, #ff3a48); filter: drop-shadow(0 0 8px rgba(255, 58, 72, .8)); }
+#speed.corner #spdBox::before { background: conic-gradient(#ffb020, #ffe066, #ffb020); filter: drop-shadow(0 0 10px rgba(255, 176, 32, .9)); }
+#speed.corner.over #spdBox::before { background: conic-gradient(#ff3a48, #ff8a94, #ff3a48); }
+#spd { font-family: var(--rc-font); font-weight: 800; font-style: italic; font-size: 42px; letter-spacing: -.02em; color: #fff;
+  line-height: 1; text-shadow: 2px 2px 0 #000; position: relative; z-index: 1; margin-top: -4px; }
+#spdUnit { font-family: var(--rc-font); font-weight: 600; font-style: italic; font-size: 14px; color: #fff; text-shadow: 1px 1px 0 #000; position: relative; z-index: 1; margin-top: 0; }
+#limit { font-family: var(--rc-font); font-style: italic; font-weight: 800; box-shadow: 0 0 0 2px #0b1020, 0 0 0 3px #b9c2d1, 0 4px 14px rgba(0, 0, 0, .6); }
+
+/* ---------- corner advice chip ---------- */
+#corner { --c: 12px; }
+#corner::after { right: 2px; bottom: 2px; width: 64px; height: 9px; background: var(--rc-stripes); }
+#corner b { font-family: var(--rc-font); font-weight: 800; font-style: italic; font-size: 26px; color: #ffcc33; text-shadow: 2px 2px 0 #000; }
+#corner span { font-family: var(--rc-font); font-weight: 600; font-style: italic; color: #fff; font-size: 15px; text-shadow: 1px 1px 0 #000; }
+#corner svg { color: #ffcc33; position: relative; }
+#corner.hot { box-shadow: none !important; }
+#corner.hot::before { background: var(--rc-halftone) 0 0 / 5px 5px, linear-gradient(180deg, #3a2608, #1a1205); }
+
+/* ---------- Evade + re-centre ---------- */
+#evadeBtn { --c: 14px; color: var(--rc-red2); font-weight: 800; font-size: 19px; text-shadow: 1px 1px 0 #000; padding-right: 26px; }
+#evadeBtn::after { right: 2px; bottom: 2px; width: 52px; height: 12px; background: var(--rc-stripes); }
+#evadeBtn svg { color: var(--rc-red2); position: relative; }
+#recenter { --c: 10px; }
+#recenter svg { position: relative; }
+
+/* ---------- bottom: search (idle) and arrival panel (driving) ---------- */
+#bottom { filter: drop-shadow(0 8px 18px rgba(0, 0, 0, .6)); }
+#searchBar { --c: 16px; color: var(--rc-dim); font-weight: 600; font-size: 19px; }
+#searchBar::after { left: 2px; bottom: 2px; width: 70px; height: 10px; background: var(--rc-stripes); }
+#searchBar svg { color: var(--rc-blue); position: relative; }
+#gear { --c: 14px; color: #d8dee9; }
+#gear svg { position: relative; }
+#trip { --c: 18px; }
+#trip::after { inset: 2px;
+  background: var(--rc-stripes) 0 0 / 64px 14px no-repeat, var(--rc-stripes) right 120px bottom 0 / 120px 10px no-repeat; }
+#tripMain { position: relative; }
+#tripBig { font-family: var(--rc-font); font-weight: 800; font-style: italic; font-size: 26px; color: #fff; letter-spacing: -.01em; text-shadow: 2px 2px 0 #000; }
+#tripSub { font-family: var(--rc-font); font-weight: 500; font-style: italic; font-size: 14px; color: var(--rc-dim); }
+#prefBtn { --c: 10px; color: #fff; font-weight: 800; font-size: 16px; text-shadow: 1px 1px 0 #000; }
+#endBtn { --c: 10px; background: linear-gradient(160deg, #ff6b75, #a5101d 45%, #ff4a58 100%) !important; color: var(--rc-red2); }
+#endBtn::before { background: var(--rc-halftone) 0 0 / 5px 5px, linear-gradient(180deg, #3a0b13, #1c0509); }
+#endBtn svg { position: relative; }
+
+/* ---------- small bits ---------- */
+#toast { --c: 10px; color: #fff; font-weight: 600; }
+#recPill { --c: 10px; background: linear-gradient(160deg, #ff8a94, #a5101d 50%, #ff4a58) !important; }
+#recPill::before { background: linear-gradient(180deg, #5a0a14, #2a050a); }
+#recPill i, #recPill span { position: relative; }
+.me img { filter: drop-shadow(0 0 7px rgba(94, 168, 255, .75)) drop-shadow(1px 3px 0 rgba(0, 0, 0, .6)); }
+
+/* ---------- sheets (search, route, settings, evade, recordings): same racing look, still easy to read ---------- */
+.sheet { background: var(--rc-halftone) 0 0 / 5px 5px, linear-gradient(180deg, #0f182e, #0a1224 140px) !important;
+  border-radius: 0 !important; clip-path: polygon(28px 0, 100% 0, 100% 100%, 0 100%, 0 28px);
+  box-shadow: inset 0 3px 0 -1px #b9c2d1; }
+.sheet::before { content: ""; position: absolute; left: 34px; top: 10px; width: 90px; height: 10px; background: var(--rc-stripes); pointer-events: none; }
+.sheet h2 { font-family: var(--rc-font); font-weight: 800; font-style: italic; font-size: 26px; letter-spacing: -.01em; text-shadow: 2px 2px 0 #000; margin-top: 16px; }
+.sheet h3 { font-family: var(--rc-font); font-weight: 600; font-style: italic; color: var(--rc-dim); }
+.btn { border-radius: 0; clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  background: linear-gradient(180deg, #f03444, #a8111e); font-family: var(--rc-font); font-weight: 800; font-style: italic; font-size: 18px; text-shadow: 1px 1px 0 #000; }
+.btn.ghost { background: transparent; color: var(--rc-dim); font-weight: 600; text-shadow: none; }
+.opt { border-radius: 0; clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); background: #121c34; }
+.opt.on { border-color: var(--rc-red2); background: #1a1830; }
+.opt b { font-family: var(--rc-font); font-weight: 800; font-style: italic; }
+.opt em { color: var(--rc-blue); }
+.evOpt { border-radius: 0 !important; clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); }
+.evOpt b { font-family: var(--rc-font); font-weight: 800; font-style: italic; }
+.chip { border-radius: 0; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); background: #16213d; font-style: italic; font-weight: 600; }
+.chip.on { background: var(--rc-red); }
+.seg { border-radius: 0; background: #16213d; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+.seg button { border-radius: 0; font-style: italic; font-weight: 600; }
+.seg button.on { background: var(--rc-red); color: #fff; clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.toggle.on { background: var(--rc-red); }
+input[type=text], select { border-radius: 0; background: #121c34; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
+input:focus, select:focus { border-color: var(--rc-red2); }
+.recBtns button { border-radius: 0; clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.recBtns button[data-a="save"] { background: var(--rc-red); }
+
+/* start screen */
+#start { background: var(--rc-halftone) 0 0 / 5px 5px, radial-gradient(120% 70% at 50% 30%, #13213f, var(--rc-navy) 70%); }
+#start h1, #start h2 { font-family: var(--rc-font); font-weight: 800; font-style: italic; text-shadow: 3px 3px 0 #000; }
+#startBtn { font-family: var(--rc-font); font-style: italic; }
+
+@media (max-height: 740px) {
+  #tDist { font-size: 32px; } #tRoad { font-size: 21px; } #tVerb { font-size: 16px; }
+  #spd { font-size: 38px; }
+}
