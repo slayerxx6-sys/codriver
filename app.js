@@ -51,8 +51,8 @@ function initMap() {
     map.addLayer({ id: 'road-ahead', type: 'line', source: 'ahead', layout: lay, paint: { 'line-width': w(6, 21), 'line-gradient': fade(0.75) } });
     map.addLayer({ id: 'route-alt', type: 'line', source: 'route-alt', layout: lay, paint: { 'line-color': '#4b525c', 'line-width': w(3, 9) } });
     map.addLayer({ id: 'route-glow', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#2f7bff', 'line-width': w(16, 54), 'line-blur': w(9, 26), 'line-opacity': 0.55 } });
-    map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#2f7bff', 'line-width': w(6, 21) } });
-    map.addLayer({ id: 'route-core', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#8ec2ff', 'line-width': w(1.8, 5), 'line-opacity': 0.85 } });
+    map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#1f6fff', 'line-width': w(6, 21) } });
+    map.addLayer({ id: 'route-core', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#a9d4ff', 'line-width': w(2.4, 7.5), 'line-opacity': 0.95 } });
     map.addSource('brake', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addSource('corner', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'brake-zone', type: 'line', source: 'brake', layout: lay, paint: { 'line-color': '#ffb020', 'line-width': w(6, 21), 'line-opacity': 0.95 } });
@@ -79,7 +79,7 @@ function initMap() {
     if (!follow && S.tilt) map.easeTo({ pitch: pitchFor(map.getZoom(), 66), duration: 400 }); // browsing the map: flatten or tilt to suit the zoom
   });
 }
-const ROAD = '#2e384c', ROAD_EDGE = '#7d889c'; // one colour for every street, with a silver edge (racing theme)
+const ROAD = '#3a4255', ROAD_EDGE = '#a7afbd'; // one colour for every street, with a silver edge (racing theme)
 // road width in pixels by road class (OpenMapTiles 'class'), growing smoothly with zoom
 const RW = { motorway: [2.4, 12, 52, 140, 370], trunk: [2.2, 11, 46, 124, 330], primary: [2, 10, 40, 108, 290], secondary: [1.6, 8.5, 32, 86, 232],
   tertiary: [1.2, 7, 26, 70, 190], minor: [0.7, 4.5, 18, 46, 124], service: [0.3, 2.2, 10, 26, 70], track: [0.2, 1, 4.2, 11, 31], path: [0.2, 0.9, 3.5, 10, 25] }; // main roads wider than side streets
@@ -103,7 +103,7 @@ function tintMap() {
   const setL = (id, prop, v) => { try { map.setLayoutProperty(id, prop, v); } catch (e) {} };
   for (const l of map.getStyle().layers) {
     const id = l.id, src = l['source-layer'] || '';
-    if (l.type === 'background') set(id, 'background-color', '#0a1224');
+    if (l.type === 'background') set(id, 'background-color', '#0e1628');
     else if (l.type === 'fill') {
       set(id, 'fill-color', /water/.test(id) ? '#0a1d3c' : /building/.test(id) ? '#0d162b' : '#0a1224');
       if (/building/.test(id)) { set(id, 'fill-translate', [0, 0]); set(id, 'fill-outline-color', '#0d162b'); set(id, 'fill-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 15.5, 0.7]); } // flat and quiet
@@ -114,7 +114,7 @@ function tintMap() {
       if (/water|river|stream|canal/.test(id) || src === 'waterway') set(id, 'line-color', '#0d2650');
       else if (/boundary|admin/.test(id) || src === 'boundary') set(id, 'line-opacity', 0);
       else if (isRoad && /case|casing|outline/.test(id)) {                  // a fine lighter edge on every street: bends ahead read clearly
-        set(id, 'line-color', ROAD_EDGE); set(id, 'line-opacity', 1); set(id, 'line-width', roadWidth(roadGuess(id), 2.2));
+        set(id, 'line-color', ROAD_EDGE); set(id, 'line-opacity', 1); set(id, 'line-width', roadWidth(roadGuess(id), 3.2));
         setL(id, 'line-join', 'round'); setL(id, 'line-cap', 'round');
       }
       else if (isRoad) {
