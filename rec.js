@@ -8,6 +8,7 @@
 (() => {
 'use strict';
 
+const limit = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('storage not answering')), ms))]);
 /* ---------- small IndexedDB store for chunks (crash-safe) ---------- */
 const DB = 'codriver-rec';
 let dbp = null;
@@ -24,11 +25,11 @@ async function tx(store, mode, fn) {
   return new Promise((res, rej) => { const t = d.transaction(store, mode); const out = fn(t.objectStore(store)); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); });
 }
 const putChunk = (sid, blob) => tx('chunks', 'readwrite', s => s.add({ sid, blob }));
-const putMeta = m => tx('meta', 'readwrite', s => s.put(m));
-const allMeta = () => tx('meta', 'readonly', s => s.getAll());
+const putMeta = m => limit(tx('meta', 'readwrite', s => s.put(m)), 4000);
+const allMeta = () => limit(tx('meta', 'readonly', s => s.getAll()), 4000);
 async function chunksOf(sid) {
-  const d = await db();
-  return new Promise((res, rej) => { const t = d.transaction('chunks', 'readonly'); const q = t.objectStore('chunks').index('sid').getAll(IDBKeyRange.only(sid)); q.onsuccess = () => res(q.result.map(c => c.blob)); q.onerror = () => rej(q.error); });
+  const d = await limit(db(), 4000);
+  return limit(new Promise((res, rej) => { const t = d.transaction('chunks', 'readonly'); const q = t.objectStore('chunks').index('sid').getAll(IDBKeyRange.only(sid)); q.onsuccess = () => res(q.result.map(c => c.blob)); q.onerror = () => rej(q.error); }), 8000);
 }
 async function wipe(sid) {
   const d = await db();
@@ -71,18 +72,35 @@ const live = v => v && v.srcObject && v.readyState >= 2 && v.srcObject.getVideoT
 window.Recorder = function (getState, ui) {
   let mem = [], memSid = null, D = {}, bytes = 0, rec = null, sid = null, type = '', canvas = null, ctx = null, rear = null, front = null, mic = null, draw = null, log = [], lastLog = 0, startedAt = 0, metaT = 0, streams = [];
 
+  const step = t => { D.step = t; try { ui.step && ui.step(t); } catch (e) {} };
+
+  // ask for a camera, but never wait forever: some phones never answer when a second camera is asked for
+  function getCam(facing, audio, ms) {
+    let late = false;
+    return Promise.race([
+      cam(facing, audio).then(s => { if (late) { s.getTracks().forEach(t => t.stop()); return null; } return s; }),
+      new Promise((_, rej) => setTimeout(() => { late = true; rej(Object.assign(new Error('no answer after ' + ms / 1000 + ' s'), { name: 'Timeout' })); }, ms))
+    ]);
+  }
+
   async function openCams() {
     let rs = null, fs = null;
-    try { rs = await cam('environment', true); }
-    catch (e) { D.rearError = e.name + ': ' + e.message; try { rs = await cam('environment', false); } catch (e2) { D.rearError = e2.name + ': ' + e2.message; } }
-    if (!rs || !rs.getAudioTracks().length) { try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) {} }
-    try { fs = await cam('user', false); } catch (e) { D.frontError = e.name + ': ' + e.message; }
+    step('Opening rear camera… (tap Allow if asked)');
+    try { rs = await getCam('environment', true, 25000); }
+    catch (e) { D.rearError = e.name + ': ' + e.message; if (e.name !== 'Timeout') { try { rs = await getCam('environment', false, 15000); } catch (e2) { D.rearError = e2.name + ': ' + e2.message; } } }
+    if (!rs || !rs.getAudioTracks().length) {
+      step('Opening microphone…');
+      try { mic = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: true }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))]); } catch (e) { D.micError = e.message; }
+    }
+    step('Opening front camera…');
+    try { fs = await getCam('user', false, 5000); } catch (e) { D.frontError = e.name + ': ' + e.message; }
     // some phones can only run one camera at a time: opening the front one kills the rear one
     if (rs && fs) {
-      await new Promise(r => setTimeout(r, 600));
+      await new Promise(res => setTimeout(res, 700));
       if (!rs.getVideoTracks().some(t => t.readyState === 'live')) {
-        fs.getTracks().forEach(t => t.stop()); fs = null;
-        try { rs = await cam('environment', true); } catch (e) { rs = null; }
+        fs.getTracks().forEach(t => t.stop()); fs = null; D.frontError = 'phone can only use one camera at a time';
+        step('Reopening rear camera…');
+        try { rs = await getCam('environment', true, 10000); } catch (e) { rs = null; }
         ui.toast('This phone can only use one camera at a time, recording the rear camera');
       }
     }
@@ -187,6 +205,7 @@ window.Recorder = function (getState, ui) {
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {} // ask the phone not to clear app storage
     ui.state('starting');
     const audio = await openCams();
+    step('Starting recorder…');
     canvas = document.createElement('canvas'); ctx = canvas.getContext('2d');
     if (rear) await new Promise(r => { if (rear.readyState >= 1) r(); else { rear.onloadedmetadata = r; setTimeout(r, 1500); } });
     size(); frame();
@@ -201,7 +220,8 @@ window.Recorder = function (getState, ui) {
     rec.ondataavailable = e => { if (e.data && e.data.size) { bytes += e.data.size; D.chunks = (D.chunks || 0) + 1; D.bytes = bytes; mem.push(e.data);
       putChunk(my, e.data).then(() => { D.stored = (D.stored || 0) + 1; }).catch(err => { D.dbError = String(err && (err.name || err.message) || err); }); } };
     rec.start(1000);
-    await meta();
+    await meta().catch(e => { D.dbError = e.message; });
+    step('Recording');
     draw = setInterval(() => { try { size(); frame(); } catch (e) {} }, 1000 / 24);
     ui.state('on', { rear: !!rear, front: !!front, sound: !!audio });
     return true;
@@ -211,7 +231,8 @@ window.Recorder = function (getState, ui) {
     if (!rec) return null;
     const r = rec, id = sid; rec = null; clearInterval(draw); draw = null;
     ui.state('saving');
-    await new Promise(res => { r.onstop = res; try { r.stop(); } catch (e) { res(); } });
+    step('Finishing video…');
+    await new Promise(res => { r.onstop = res; setTimeout(res, 4000); try { r.stop(); } catch (e) { res(); } });
     streams.forEach(s => s.getTracks().forEach(t => t.stop())); streams = []; rear = front = mic = null;
     await new Promise(res => setTimeout(res, 400)); // let the last chunk land in storage
     await meta({ done: true }).catch(() => {});

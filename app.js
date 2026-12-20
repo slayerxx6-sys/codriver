@@ -672,7 +672,7 @@ async function policeRoute() {
 /* ---------- dashcam recording when Evade starts (saved on this phone only) ---------- */
 const Rec = window.Recorder ? window.Recorder(
   () => ({ pos, speedMs, heading, limit: limitShown(), limitKmh: limit ? limit.kmh : null, road: roadName, units: S.units, route: nav && nav.route, dest: nav && nav.dest && nav.dest.name }),
-  { toast, state: s => { const p = $('recPill'); p.dataset.s = s; p.classList.toggle('on', s !== 'off');
+  { toast, step: t => { if ($('recSheet').classList.contains('on') && $('recTest').disabled) $('recDiag').textContent = t; }, state: s => { const p = $('recPill'); p.dataset.s = s; p.classList.toggle('on', s !== 'off');
       p.querySelector('span').textContent = s === 'starting' ? 'Starting camera…' : s === 'saving' ? 'Saving…' : s === 'left' ? 'Save last recording' : 'REC · tap to stop'; } }) : null;
 function recStart() { if (Rec && S.rec && !Rec.on) Rec.start().catch(() => { toast('Couldn\u2019t start recording'); $('recPill').classList.remove('on'); }); }
 async function recStop() { const id = await Rec.stop(); if (id) { await renderRecs(id); openSheet('recSheet'); } }
@@ -707,15 +707,14 @@ $('recTest').onclick = async () => {
   if (!Rec) { $('recDiag').textContent = 'This browser can\u2019t record video.'; return; }
   if (Rec.on) { toast('Already recording'); return; }
   const out = $('recDiag'), b = $('recTest'); b.disabled = true;
-  out.textContent = 'Starting cameras\u2026 (tap Allow if asked)';
-  const ok = await Rec.start().catch(e => { out.textContent = 'Couldn\u2019t start: ' + (e && e.message); return false; });
+  const ok = await Rec.start().catch(e => { out.textContent = 'Couldn\u2019t start at \u201c' + (Rec.diag().step || '?') + '\u201d: ' + (e && e.message); return false; });
   if (!ok) { b.disabled = false; return; }
   for (let i = 5; i > 0; i--) { out.textContent = 'Recording test\u2026 ' + i; await new Promise(r => setTimeout(r, 1000)); }
   const id = await Rec.stop(); const d = Rec.diag();
   const L = [
     'Rear camera: ' + (d.rear ? 'OK' : 'NO' + (d.rearError ? ' (' + d.rearError + ')' : '')),
     'Front camera: ' + (d.front ? 'OK' : 'NO' + (d.frontError ? ' (' + d.frontError + ')' : '')),
-    'Sound: ' + (d.sound ? 'OK' : 'NO'),
+    'Sound: ' + (d.sound ? 'OK' : 'NO' + (d.micError ? ' (' + d.micError + ')' : '')),
     'Format: ' + (d.type || '?'),
     'Video data: ' + (d.chunks || 0) + ' parts, ' + Math.round((d.bytes || 0) / 1e3) + ' KB',
     'Stored in app: ' + (d.dbError ? 'NO (' + d.dbError + ') \u2013 kept in memory instead' : (d.stored || 0) + ' parts OK'),

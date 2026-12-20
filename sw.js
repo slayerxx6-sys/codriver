@@ -1,5 +1,5 @@
 /* Codriver service worker: app shell offline, everything live data straight from the network */
-const CACHE = 'codriver-v29';
+const CACHE = 'codriver-v30';
 const SHELL = ['./', 'index.html', 'app.js', 'core.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'theme-nav.css', 'icons/arrow.png', 'rec.js'];
 const LIBS = ['https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'];
 self.addEventListener('install', e => {
