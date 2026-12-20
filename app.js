@@ -138,18 +138,22 @@ $('recenter').onclick = () => { follow = true; $('recenter').classList.remove('o
 let toastT;
 function toast(msg) { const e = $('toast'); e.textContent = msg; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2600); }
 const synth = window.speechSynthesis;
-let voices = [];
+let voices = [], jaVoices = [];
 function loadVoices() {
   if (!synth) return;
-  voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
+  const all = synth.getVoices();
+  voices = all.filter(v => /^en/i.test(v.lang)); jaVoices = all.filter(v => /^ja/i.test(v.lang));
   const sel = $('voicePick');
-  sel.innerHTML = '<option value="">Automatic</option><option value="anime">Anime (cute, high voice)</option>' + voices.map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+  sel.innerHTML = '<option value="">Automatic</option><option value="anime">Anime (Japanese voice)</option>' + voices.map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');
   sel.value = S.voiceURI;
 }
 if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
 // female English voices (Android Google voice ids and common names), US first: closest to an English anime dub
 const FEMALE = /female|woman|samantha|karen|zira|aria|jenny|ava|allison|susan|serena|moira|tessa|libby|natasha|sonia|x-sfg|x-tpc|x-iob|x-iog|x-tpf|x-aua|x-afh|x-gba|x-gbc|x-gbg|x-fis/i;
 function animeVoice() {
+  // a Japanese voice reading the English directions; if the phone has no Japanese voice, a high English one
+  const ja = jaVoices.find(v => FEMALE.test(v.name + ' ' + v.voiceURI) && v.localService) || jaVoices.find(v => v.localService) || jaVoices[0];
+  if (ja) return ja;
   const f = voices.filter(v => FEMALE.test(v.name + ' ' + v.voiceURI));
   return f.find(v => /en-US/i.test(v.lang) && v.localService) || f.find(v => /en-US/i.test(v.lang)) || f[0] || voices.find(v => /en-US/i.test(v.lang)) || voices[0] || null;
 }
@@ -165,7 +169,7 @@ function say(text, opts = {}) {
   if (opts.urgent || opts.force) synth.cancel();
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; }
-  if (S.voiceURI === 'anime') { u.pitch = 1.65; u.rate = 1.08; } // higher and a little quicker
+  if (S.voiceURI === 'anime') { const ja = v && /^ja/i.test(v.lang); u.pitch = ja ? 1.25 : 1.5; u.rate = ja ? 1.0 : 1.05; if (!v) u.lang = 'ja-JP'; }
   synth.speak(u);
 }
 
@@ -953,7 +957,10 @@ $('tCorner').onclick = () => { S.corners = !S.corners; save(); syncSettings(); i
 $('cstyleSeg').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; S.cstyle = b.dataset.c; save(); syncSettings(); if (nav && S.corners) { nav.corners = C.corners(nav.route, { style: S.cstyle }); nav.camCorners = null; cornerShown = ''; } };
 $('tToll').onclick = () => { S.noToll = !S.noToll; save(); syncSettings(); };
 $('tFerry').onclick = () => { S.noFerry = !S.noFerry; save(); syncSettings(); };
-$('voicePick').onchange = () => { S.voiceURI = $('voicePick').value; save(); say(`In 300 metres, turn left.`, { force: true }); };
+$('voicePick').onchange = () => {
+  S.voiceURI = $('voicePick').value; save(); say(`In 300 metres, turn left.`, { force: true });
+  if (S.voiceURI === 'anime' && !jaVoices.length) toast('No Japanese voice on this phone yet: Android Settings \u203a Text-to-speech \u203a Google \u203a Install voice data \u203a Japanese');
+};
 $('tVoice').onclick = () => { S.voice = !S.voice; save(); syncSettings(); if (!S.voice && synth) synth.cancel(); };
 $('t3d').onclick = () => { S.tilt = !S.tilt; save(); syncSettings(); moveMap(true); };
 $('tRec').onclick = () => { S.rec = !S.rec; save(); syncSettings(); };
