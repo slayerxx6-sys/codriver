@@ -703,6 +703,28 @@ $('recList').onclick = async e => {
   setTimeout(renderRecs, 300);
 };
 $('recsBtn').onclick = () => openRecs();
+$('recTest').onclick = async () => {
+  if (!Rec) { $('recDiag').textContent = 'This browser can\u2019t record video.'; return; }
+  if (Rec.on) { toast('Already recording'); return; }
+  const out = $('recDiag'), b = $('recTest'); b.disabled = true;
+  out.textContent = 'Starting cameras\u2026 (tap Allow if asked)';
+  const ok = await Rec.start().catch(e => { out.textContent = 'Couldn\u2019t start: ' + (e && e.message); return false; });
+  if (!ok) { b.disabled = false; return; }
+  for (let i = 5; i > 0; i--) { out.textContent = 'Recording test\u2026 ' + i; await new Promise(r => setTimeout(r, 1000)); }
+  const id = await Rec.stop(); const d = Rec.diag();
+  const L = [
+    'Rear camera: ' + (d.rear ? 'OK' : 'NO' + (d.rearError ? ' (' + d.rearError + ')' : '')),
+    'Front camera: ' + (d.front ? 'OK' : 'NO' + (d.frontError ? ' (' + d.frontError + ')' : '')),
+    'Sound: ' + (d.sound ? 'OK' : 'NO'),
+    'Format: ' + (d.type || '?'),
+    'Video data: ' + (d.chunks || 0) + ' parts, ' + Math.round((d.bytes || 0) / 1e3) + ' KB',
+    'Stored in app: ' + (d.dbError ? 'NO (' + d.dbError + ') \u2013 kept in memory instead' : (d.stored || 0) + ' parts OK'),
+    d.error ? 'Recorder error: ' + d.error : '',
+    'Installed app: ' + (d.standalone ? 'yes' : 'no') + ', secure: ' + (d.secure ? 'yes' : 'NO')
+  ].filter(Boolean);
+  out.textContent = L.join('\n');
+  b.disabled = false; await renderRecs(id);
+};
 if (Rec) setTimeout(() => renderRecs(), 1500);
 $('evFar').onclick = () => { recStart(); evade(false); };
 $('evPolice').onclick = () => { recStart(); policeRoute(); };

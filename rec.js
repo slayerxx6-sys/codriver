@@ -69,14 +69,14 @@ const live = v => v && v.srcObject && v.readyState >= 2 && v.srcObject.getVideoT
 
 /* ---------- recorder ---------- */
 window.Recorder = function (getState, ui) {
-  let bytes = 0, rec = null, sid = null, type = '', canvas = null, ctx = null, rear = null, front = null, mic = null, draw = null, log = [], lastLog = 0, startedAt = 0, metaT = 0, streams = [];
+  let mem = [], memSid = null, D = {}, bytes = 0, rec = null, sid = null, type = '', canvas = null, ctx = null, rear = null, front = null, mic = null, draw = null, log = [], lastLog = 0, startedAt = 0, metaT = 0, streams = [];
 
   async function openCams() {
     let rs = null, fs = null;
     try { rs = await cam('environment', true); }
-    catch (e) { try { rs = await cam('environment', false); } catch (e2) {} }
+    catch (e) { D.rearError = e.name + ': ' + e.message; try { rs = await cam('environment', false); } catch (e2) { D.rearError = e2.name + ': ' + e2.message; } }
     if (!rs || !rs.getAudioTracks().length) { try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) {} }
-    try { fs = await cam('user', false); } catch (e) {}
+    try { fs = await cam('user', false); } catch (e) { D.frontError = e.name + ': ' + e.message; }
     // some phones can only run one camera at a time: opening the front one kills the rear one
     if (rs && fs) {
       await new Promise(r => setTimeout(r, 600));
@@ -89,6 +89,7 @@ window.Recorder = function (getState, ui) {
     streams = [rs, fs, mic].filter(Boolean);
     rear = rs ? videoEl(rs) : null; front = fs ? videoEl(fs) : null;
     const audio = (rs && rs.getAudioTracks()[0]) || (mic && mic.getAudioTracks()[0]) || null;
+    D.rear = !!rs; D.front = !!fs; D.sound = !!audio;
     return audio;
   }
 
@@ -181,6 +182,7 @@ window.Recorder = function (getState, ui) {
   async function start() {
     if (rec) return true;
     if (!navigator.mediaDevices || !window.MediaRecorder) { ui.toast('Recording isn\u2019t supported on this browser'); return false; }
+    D = { secure: window.isSecureContext, standalone: matchMedia('(display-mode: standalone)').matches };
     sid = 'r' + Date.now(); startedAt = Date.now(); log = []; lastLog = 0; metaT = 0; bytes = 0;
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {} // ask the phone not to clear app storage
     ui.state('starting');
@@ -193,8 +195,11 @@ window.Recorder = function (getState, ui) {
     type = pickType();
     try { rec = new MediaRecorder(out, type ? { mimeType: type, videoBitsPerSecond: 2500000 } : { videoBitsPerSecond: 2500000 }); }
     catch (e) { rec = new MediaRecorder(out); }
-    type = rec.mimeType || type || 'video/webm';
-    const my = sid; rec.ondataavailable = e => { if (e.data && e.data.size) { bytes += e.data.size; putChunk(my, e.data).catch(() => {}); } };
+    type = rec.mimeType || type || 'video/webm'; D.type = type;
+    const my = sid; mem = []; memSid = my;
+    rec.onerror = e => { D.error = (e.error && (e.error.name + ': ' + e.error.message)) || 'recorder error'; ui.toast('Recording problem: ' + D.error); };
+    rec.ondataavailable = e => { if (e.data && e.data.size) { bytes += e.data.size; D.chunks = (D.chunks || 0) + 1; D.bytes = bytes; mem.push(e.data);
+      putChunk(my, e.data).then(() => { D.stored = (D.stored || 0) + 1; }).catch(err => { D.dbError = String(err && (err.name || err.message) || err); }); } };
     rec.start(1000);
     await meta();
     draw = setInterval(() => { try { size(); frame(); } catch (e) {} }, 1000 / 24);
@@ -216,12 +221,17 @@ window.Recorder = function (getState, ui) {
 
   /* ---------- recordings kept in the app until you save or delete them ---------- */
   async function list() {
-    let ms = []; try { ms = await allMeta(); } catch (e) {}
+    let ms = []; try { ms = await allMeta(); } catch (e) { D.dbError = D.dbError || String(e && (e.name || e.message)); }
+    if (memSid && memSid !== sid && !ms.some(m => m.sid === memSid) && mem.length) ms.push({ sid: memSid, type, started: startedAt, ended: Date.now(), bytes, log, memOnly: true });
     return ms.filter(m => m.sid !== sid).sort((a, b) => b.started - a.started);
   }
   async function files(id) {
-    const m = (await allMeta()).find(x => x.sid === id); if (!m) return null;
-    const parts = await chunksOf(id), name = 'codriver_' + stamp(new Date(m.started));
+    let m = null; try { m = (await allMeta()).find(x => x.sid === id); } catch (e) {}
+    if (!m && id === memSid) m = { sid: id, type, started: startedAt, log };
+    if (!m) return null;
+    let parts = []; try { parts = await chunksOf(id); } catch (e) {}
+    if (id === memSid && mem.length > parts.length) parts = mem;
+    const name = 'codriver_' + stamp(new Date(m.started));
     return { m, name,
       video: parts.length ? new File(parts, name + '.' + extOf(m.type), { type: (m.type || 'video/webm').split(';')[0] }) : null,
       csv: m.log && m.log.length ? new File(['time,lat,lon,speed_kmh,heading,limit,road\n' + m.log.join('\n') + '\n'], name + '_gps.csv', { type: 'text/csv' }) : null };
@@ -229,6 +239,7 @@ window.Recorder = function (getState, ui) {
   const mark = id => allMeta().then(ms => { const m = ms.find(x => x.sid === id); if (m) { m.exported = true; return putMeta(m); } }).catch(() => {});
   async function saveToPhone(id) {
     const f = await files(id); if (!f || !f.video) { ui.toast('This recording is empty'); return false; }
+    D.saved = f.video.name + ' (' + Math.round(f.video.size / 1e5) / 10 + ' MB)';
     download(f.video, f.video.name);
     if (f.csv) setTimeout(() => download(f.csv, f.csv.name), 900);
     mark(id); return true;
@@ -242,10 +253,10 @@ window.Recorder = function (getState, ui) {
     }
     return saveToPhone(id);
   }
-  const remove = id => wipe(id);
+  const remove = id => { if (id === memSid) { mem = []; memSid = null; } return wipe(id).catch(() => {}); };
 
   document.addEventListener('visibilitychange', () => { if (rec && document.visibilityState === 'hidden') { try { rec.requestData(); } catch (e) {} meta().catch(() => {}); } });
 
-  return { start, stop, list, files, saveToPhone, share, remove, get on() { return !!rec; } };
+  return { diag: () => D, start, stop, list, files, saveToPhone, share, remove, get on() { return !!rec; } };
 };
 })();
