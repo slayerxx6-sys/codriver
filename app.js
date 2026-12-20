@@ -549,7 +549,7 @@ function navTick(acc) {
 function renderNav(s) {
   const r = nav.route, k = C.nextStepIndex(r, s), step = r.steps[k], desc = C.describe(step);
   const toNext = Math.max(0, r.stepAlong[k] - s), d = C.fmtDist(toNext, S.units);
-  $('tArrow').innerHTML = arrowSVG(desc.icon, '#f2f4f7');
+  $('tArrow').innerHTML = arrowSVG(desc.icon, '#f2f4f7'); $('top').dataset.icon = desc.icon; $('top').dataset.m = Math.round(toNext);
   $('tDist').textContent = `${d.n} ${d.u}`;
   const onWord = /^continue/.test(desc.verb) ? ' on' : ' onto';
   $('tVerb').textContent = desc.type === 'arrive' ? 'Arrive at' : cap(desc.verb) + (desc.road ? onWord : '');
@@ -583,14 +583,14 @@ async function reroute() {
   if (!nav || !pos) return;
   nav.lastReroute = Date.now(); nav.off = 0;
   if (nav.evade) { evade(true); return; } // went your own way: carry on escaping from here, still away from where you started
-  say(P().reroute());
+  say(P().reroute()); document.dispatchEvent(new CustomEvent('codriver', { detail: 'reroute' }));
   try { const dest = nav.dest, route = await fetchRoute(pos, dest, nav.route.pref || S.route); startNav(route, dest, true); }
   catch (e) { toast('Reroute failed, will retry'); }
 }
 function arrive() {
   const n = nav.dest.name, ev = nav.evade, o = nav.dest.origin; endNav(true);
   if (ev) { const d = C.fmtDist(C.dist(o, pos || o), S.units); say(`End of the evade route. You're ${d.say} from where you started. Press evade to keep going.`, { force: true }); toast(`${d.n} ${d.u} from where you pressed Evade`); return; }
-  say(P().arrive(), { urgent: true }); toast('Arrived at ' + n);
+  say(P().arrive(), { urgent: true }); toast('Arrived at ' + n); document.dispatchEvent(new CustomEvent('codriver', { detail: 'arrive' }));
 }
 
 /* ---------- evade: zig-zag away from where the button was pressed, through roads only ---------- */
@@ -856,7 +856,7 @@ function cornerCore(s, route, list, said, keyOf) {
   $('cornerD').textContent = (s >= c.sStart || toCorner < 20 ? 'now' : `${d.n} ${d.u}`) + (tag ? ' \u00b7 ' + tag : '');
   $('corner').classList.add('on');
   $('corner').classList.toggle('hot', need);
-  $('corner').classList.toggle('left', c.dir === 'left');
+  $('corner').classList.toggle('left', c.dir === 'left'); $('corner').dataset.sev = c.hairpin ? 0 : c.sev;
   $('speed').classList.toggle('corner', need && s >= bStart - v0 * 3); // flash the speedometer when it's time to slow down
   const key = `${Math.round(Math.max(s, bStart) / 5)}|${Math.round(c.sApex)}|${need}|${route.total | 0}`;
   if (key !== cornerShown) {
