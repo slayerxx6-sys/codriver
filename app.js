@@ -143,11 +143,18 @@ function loadVoices() {
   if (!synth) return;
   voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
   const sel = $('voicePick');
-  sel.innerHTML = '<option value="">Automatic</option>' + voices.map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+  sel.innerHTML = '<option value="">Automatic</option><option value="anime">Anime (cute, high voice)</option>' + voices.map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');
   sel.value = S.voiceURI;
 }
 if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
+// female English voices (Android Google voice ids and common names), US first: closest to an English anime dub
+const FEMALE = /female|woman|samantha|karen|zira|aria|jenny|ava|allison|susan|serena|moira|tessa|libby|natasha|sonia|x-sfg|x-tpc|x-iob|x-iog|x-tpf|x-aua|x-afh|x-gba|x-gbc|x-gbg|x-fis/i;
+function animeVoice() {
+  const f = voices.filter(v => FEMALE.test(v.name + ' ' + v.voiceURI));
+  return f.find(v => /en-US/i.test(v.lang) && v.localService) || f.find(v => /en-US/i.test(v.lang)) || f[0] || voices.find(v => /en-US/i.test(v.lang)) || voices[0] || null;
+}
 function pickVoice() {
+  if (S.voiceURI === 'anime') return animeVoice();
   if (S.voiceURI) { const v = voices.find(v => v.voiceURI === S.voiceURI); if (v) return v; }
   return voices.find(v => /en-AU/i.test(v.lang)) || voices.find(v => /en-GB/i.test(v.lang)) || voices[0] || null;
 }
@@ -158,6 +165,7 @@ function say(text, opts = {}) {
   if (opts.urgent || opts.force) synth.cancel();
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; }
+  if (S.voiceURI === 'anime') { u.pitch = 1.65; u.rate = 1.08; } // higher and a little quicker
   synth.speak(u);
 }
 
