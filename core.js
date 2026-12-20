@@ -347,6 +347,78 @@
     for (let q = 0; q < out.length - 1; q++) if (out[q + 1].sStart - out[q].sEnd <= 60) out[q].into = out[q + 1].dir;
     return out;
   }
+  /* ---------- free drive: follow the road you're on ---------- */
+  // Road network from Overpass (way elements with nodes + geometry) -> lookup tables.
+  function roadNet(elements, center) {
+    const ways = new Map(), nodeWays = new Map();
+    for (const w of elements || []) {
+      if (w.type !== 'way' || !w.geometry || !w.nodes || w.geometry.length < 2 || w.geometry.length !== w.nodes.length) continue;
+      const g = w.geometry.map(n => [n.lat, n.lon]);
+      let a = 90, b = -90, c0 = 180, d = -180; for (const p of g) { a = Math.min(a, p[0]); b = Math.max(b, p[0]); c0 = Math.min(c0, p[1]); d = Math.max(d, p[1]); }
+      ways.set(w.id, { id: w.id, tags: w.tags || {}, nodes: w.nodes, g, box: [a, b, c0, d] });
+      w.nodes.forEach(n => { if (!nodeWays.has(n)) nodeWays.set(n, []); nodeWays.get(n).push(w.id); });
+    }
+    return { ways, nodeWays, center };
+  }
+  const RANK = { motorway: 0, trunk: 1, primary: 2, secondary: 3, tertiary: 4, unclassified: 5, residential: 5, living_street: 6, service: 7 };
+  const rankOf = t => { const h = (t.highway || '').replace('_link', ''); return (RANK[h] != null ? RANK[h] : 6) + (/_link$/.test(t.highway || '') ? 0.5 : 0); };
+  const nameOf = t => t.name || t.ref || '';
+  const isOneway = t => t.oneway === 'yes' || t.oneway === '1' || t.oneway === 'true' || t.highway === 'motorway' || t.junction === 'roundabout';
+  // The road ahead from where you are, following the same street through intersections.
+  // Returns { pts: [[lat,lon]...] starting at p, len, way } or null when you're not on a mapped road.
+  function followRoad(net, p, hdg, maxLen = 1500) {
+    if (!net || !p) return null;
+    const pad = 0.0006; let best = null, bestScore = Infinity;
+    for (const w of net.ways.values()) {
+      const bx = w.box; if (p[0] < bx[0] - pad || p[0] > bx[1] + pad || p[1] < bx[2] - pad || p[1] > bx[3] + pad) continue;
+      for (let i = 0; i < w.g.length - 1; i++) {
+        const d = pointSegDist(p, w.g[i], w.g[i + 1]); if (d > 40) continue;
+        let pen = 0;
+        if (hdg != null) { const sb = bearing(w.g[i], w.g[i + 1]); pen = Math.min(angDiff(sb, hdg), isOneway(w.tags) ? 180 : angDiff((sb + 180) % 360, hdg)) / 90 * 25; }
+        if (d + pen < bestScore) { bestScore = d + pen; best = { w, i }; }
+      }
+    }
+    if (!best || bestScore > 45) return null;
+    { // start exactly on the road, not at the (slightly off) GPS point
+      const a = best.w.g[best.i], b = best.w.g[best.i + 1], kx = Math.cos(p[0] * D2R) * 111320, ky = 110540;
+      const ax = (a[1] - p[1]) * kx, ay = (a[0] - p[0]) * ky, vx = (b[1] - a[1]) * kx, vy = (b[0] - a[0]) * ky, L2 = vx * vx + vy * vy;
+      const t = L2 ? Math.max(0, Math.min(1, -(ax * vx + ay * vy) / L2)) : 0;
+      p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    }
+    let w = best.w, fwd = hdg == null ? true : angDiff(bearing(w.g[best.i], w.g[best.i + 1]), hdg) < 90;
+    let idx = fwd ? best.i + 1 : best.i;          // next node to drive to
+    const pts = [p], seen = new Set([w.id]); let len = 0, prevB = hdg;
+    while (len < maxLen) {
+      // drive along the current way
+      while (idx >= 0 && idx < w.g.length && len < maxLen) {
+        const q = w.g[idx], last = pts[pts.length - 1], d = dist(last, q);
+        if (d > 0.5) { prevB = bearing(last, q); len += d; pts.push(q); }
+        idx += fwd ? 1 : -1;
+      }
+      if (len >= maxLen) break;
+      // end of this way: carry on along the most natural continuation (same street first, then straightest)
+      const endNode = w.nodes[fwd ? w.nodes.length - 1 : 0], here = pts[pts.length - 1];
+      let pick = null, pickScore = Infinity;
+      for (const id of net.nodeWays.get(endNode) || []) {
+        if (seen.has(id)) continue;
+        const cw = net.ways.get(id), k = cw.nodes.indexOf(endNode);
+        const opts = [];
+        if (k < cw.nodes.length - 1) opts.push({ fw: true, next: k + 1 });
+        if (k > 0 && !isOneway(cw.tags)) opts.push({ fw: false, next: k - 1 });
+        for (const o of opts) {
+          const turn = prevB == null ? 0 : angDiff(prevB, bearing(here, cw.g[o.next]));
+          const same = nameOf(cw.tags) && nameOf(cw.tags) === nameOf(w.tags);
+          if (turn > (same ? 75 : 50)) continue;
+          const score = turn + (same ? 0 : 25) + Math.abs(rankOf(cw.tags) - rankOf(w.tags)) * 12;
+          if (score < pickScore) { pickScore = score; pick = { cw, o }; }
+        }
+      }
+      if (!pick) break;                              // dead end or a T-junction: the road you're on stops here
+      w = pick.cw; fwd = pick.o.fw; idx = pick.o.next; seen.add(w.id);
+    }
+    return { pts, len, way: best.w };
+  }
+
   // how a corner is described out loud
   function cornerWords(c) {
     const dir = c.dir === 'left' ? 'left' : 'right';
@@ -487,6 +559,6 @@
     }).filter(p => p.lat != null && p.lon != null).sort((a, b) => dist(from, [a.lat, a.lon]) - dist(from, [b.lat, b.lon]));
   }
 
-  root.Core = { escapeScore, compassName, policeList, selfOverlap, waypointMiss, evadeWaypoints, wedgePolygon, inRing, evadeScore, smoothLine, pointAt, slice, radius3, corners, brakeDistance, cornerWords, cornerSpeed, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
+  root.Core = { escapeScore, compassName, policeList, selfOverlap, waypointMiss, evadeWaypoints, wedgePolygon, inRing, evadeScore, smoothLine, pointAt, slice, radius3, corners, brakeDistance, cornerWords, cornerSpeed, roadNet, followRoad, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof window !== 'undefined' ? window : globalThis);

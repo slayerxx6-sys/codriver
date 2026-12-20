@@ -163,7 +163,7 @@ input:focus,select:focus{border-color:var(--blue)}
 .note a{color:#93c5fd}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<link rel="stylesheet" href="theme-nav.css?v=32">
+<link rel="stylesheet" href="theme-nav.css?v=33">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="nvArrowGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5aa2ff"/><stop offset="1" stop-color="#1b5cff"/></linearGradient></defs></svg>
@@ -229,7 +229,7 @@ input:focus,select:focus{border-color:var(--blue)}
 </section>
 
 <section class="sheet" id="recSheet">
-  <h2>Recordings <small style="font-size:12px;color:var(--dim);font-weight:500">v32</small></h2>
+  <h2>Recordings <small style="font-size:12px;color:var(--dim);font-weight:500">v33</small></h2>
   <div id="recList"></div>
   <button class="btn ghost" id="recTest" style="border:1px solid var(--line);margin-top:14px">Test recording (8 seconds)</button>
   <pre id="recDiag" style="white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;color:#cbd5e1;margin:10px 0 0"></pre>
@@ -240,6 +240,7 @@ input:focus,select:focus{border-color:var(--blue)}
   <h2>Settings</h2>
   <div class="row"><label>Route</label><div class="seg" id="prefSeg"><button data-r="fastest">Fastest</button><button data-r="shortest">Shortest</button></div></div>
   <div class="row"><label>Corner speed advice<small>Advised speed and brake zone before bends</small></label><button class="toggle" id="tCorner" aria-label="Corner speed advice"></button></div>
+  <div class="row"><label>Highlight road ahead<small>When driving without a route</small></label><button class="toggle" id="tAhead" aria-label="Highlight road ahead"></button></div>
   <div class="row"><label>Corner style<small>How quick the corner speeds are</small></label><div class="seg" id="cstyleSeg"><button data-c="relaxed">Relaxed</button><button data-c="normal">Normal</button><button data-c="spirited">Spirited</button></div></div>
   <div class="row"><label>Avoid motorways</label><button class="toggle" id="tHwy" aria-label="Avoid motorways"></button></div>
   <div class="row"><label>Avoid tolls</label><button class="toggle" id="tToll" aria-label="Avoid tolls"></button></div>
@@ -266,8 +267,8 @@ input:focus,select:focus{border-color:var(--blue)}
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="core.js?v=32"></script>
-<script src="rec.js?v=32"></script>
-<script src="app.js?v=32"></script>
+<script src="core.js?v=33"></script>
+<script src="rec.js?v=33"></script>
+<script src="app.js?v=33"></script>
 </body>
 </html>
