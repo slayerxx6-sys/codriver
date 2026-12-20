@@ -258,6 +258,15 @@
 
   /* ---------- corner speeds + brake zones ---------- */
   // position along the route at distance s (metres)
+  // a plain line (no turn steps) that snap/pointAt/toXY work on: used to keep the arrow on the road
+  function polyline(pts) {
+    const lat0 = pts[0][0], lon0 = pts[0][1], kx = Math.cos(lat0 * D2R) * 111320, ky = 110540;
+    const xy = pts.map(p => [(p[1] - lon0) * kx, (p[0] - lat0) * ky]), cum = [0];
+    for (let i = 1; i < xy.length; i++) cum.push(cum[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
+    return { pts, xy, cum, total: cum[cum.length - 1], lat0, lon0, kx, ky, hint: 0 };
+  }
+  // direction of the line at s (smoothed over +-d metres)
+  function tangentAt(line, s, d = 6) { return bearing(pointAt(line, Math.max(0, s - d)), pointAt(line, Math.min(line.total, s + d))); }
   function pointAt(route, s) {
     const c = route.cum, p = route.pts;
     if (s <= 0) return p[0];
@@ -559,6 +568,6 @@
     }).filter(p => p.lat != null && p.lon != null).sort((a, b) => dist(from, [a.lat, a.lon]) - dist(from, [b.lat, b.lon]));
   }
 
-  root.Core = { escapeScore, compassName, policeList, selfOverlap, waypointMiss, evadeWaypoints, wedgePolygon, inRing, evadeScore, smoothLine, pointAt, slice, radius3, corners, brakeDistance, cornerWords, cornerSpeed, roadNet, followRoad, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
+  root.Core = { escapeScore, compassName, policeList, selfOverlap, waypointMiss, evadeWaypoints, wedgePolygon, inRing, evadeScore, smoothLine, pointAt, slice, radius3, corners, brakeDistance, cornerWords, cornerSpeed, roadNet, followRoad, polyline, tangentAt, destPoint, evadePlan, loopsBack, decode6, fromValhalla, dist, bearing, angDiff, buildRoute, snap, nextStepIndex, describe, parseMaxspeed, pickWay, pointSegDist, fmtDist, fmtDur, parseCommand, extractJSON, toXY };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof window !== 'undefined' ? window : globalThis);

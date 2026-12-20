@@ -32,7 +32,8 @@ function initMap() {
   if (!window.maplibregl) { toast('Map couldn’t load, check your connection'); return; }
   try {
     map = new maplibregl.Map({ container: 'map', style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
-      center: [start0[1], start0[0]], zoom: 15, pitch: 0, attributionControl: false, maxPitch: 78, fadeDuration: 0, antialias: true });
+      center: [start0[1], start0[0]], zoom: 15, pitch: 0, attributionControl: false, maxPitch: 78, fadeDuration: 0, antialias: true,
+      pixelRatio: Math.min(2, window.devicePixelRatio || 1) });
   } catch (e) { map = null; toast('This phone can’t draw the 3D map'); return; }
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-right');
   const tuck = () => document.querySelectorAll('.maplibregl-ctrl-attrib.maplibregl-compact-show').forEach(e => e.classList.remove('maplibregl-compact-show')); // start as a small (i)
@@ -45,7 +46,7 @@ function initMap() {
     map.addSource('route-alt', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     const lay = { 'line-cap': 'round', 'line-join': 'round' }, w = (a, b) => ['interpolate', ['exponential', 1.5], ['zoom'], 10, a, 17, b, 20, b * 3];
     map.addSource('ahead', { type: 'geojson', lineMetrics: true, data: { type: 'FeatureCollection', features: [] } });
-    const fade = o => ['interpolate', ['linear'], ['line-progress'], 0, `rgba(96,165,250,${o})`, 0.65, `rgba(96,165,250,${o * 0.55})`, 1, 'rgba(96,165,250,0)'];
+    const fade = o => ['interpolate', ['linear'], ['line-progress'], 0, 'rgba(96,165,250,0)', 0.025, `rgba(96,165,250,${o})`, 0.65, `rgba(96,165,250,${o * 0.55})`, 1, 'rgba(96,165,250,0)']; // fades in from behind the arrow, out far ahead
     map.addLayer({ id: 'road-ahead-glow', type: 'line', source: 'ahead', layout: lay, paint: { 'line-width': w(16, 54), 'line-blur': w(9, 26), 'line-gradient': fade(0.35) } });
     map.addLayer({ id: 'road-ahead', type: 'line', source: 'ahead', layout: lay, paint: { 'line-width': w(6, 21), 'line-gradient': fade(0.75) } });
     map.addLayer({ id: 'route-alt', type: 'line', source: 'route-alt', layout: lay, paint: { 'line-color': '#4b525c', 'line-width': w(3, 9) } });
@@ -78,16 +79,17 @@ function initMap() {
     if (!follow && S.tilt) map.easeTo({ pitch: pitchFor(map.getZoom(), 66), duration: 400 }); // browsing the map: flatten or tilt to suit the zoom
   });
 }
-const ROAD = '#24375c'; // one colour for every street
+const ROAD = '#22355a', ROAD_EDGE = '#3a5a8f'; // one colour for every street, with a fine lighter edge
 // road width in pixels by road class (OpenMapTiles 'class'), growing smoothly with zoom
 const RW = { motorway: [2, 10, 42, 112, 294], trunk: [1.8, 9, 36, 98, 260], primary: [1.6, 8, 31, 84, 224], secondary: [1.3, 7, 25, 67, 182],
   tertiary: [1, 6, 21, 56, 151], minor: [0.6, 3.6, 14, 36, 98], service: [0.3, 1.9, 8.4, 22, 59], track: [0.2, 1, 4.2, 11, 31], path: [0.2, 0.9, 3.5, 10, 25] };
 const RZ = [12, 15, 17, 19, 21];
-function roadWidth(fallback) { // fallback: which size to use when the map data has no class
+function roadWidth(fallback, edge = 0) { // fallback: which size to use when the map data has no class; edge: extra px for the road-edge layer
+  const W_ = (c, k) => RW[c][k] + (k ? edge * (k + 1) / 2 : 0);
   const byClass = k => ['match', ['get', 'class'],
-    'motorway', RW.motorway[k], 'trunk', RW.trunk[k], 'primary', RW.primary[k], 'secondary', RW.secondary[k], 'tertiary', RW.tertiary[k],
-    ['minor', 'residential', 'unclassified', 'street', 'living_street'], RW.minor[k], 'service', RW.service[k], 'track', RW.track[k], ['path', 'footway', 'cycleway', 'pedestrian', 'steps'], RW.path[k],
-    RW[fallback][k]];
+    'motorway', W_('motorway', k), 'trunk', W_('trunk', k), 'primary', W_('primary', k), 'secondary', W_('secondary', k), 'tertiary', W_('tertiary', k),
+    ['minor', 'residential', 'unclassified', 'street', 'living_street'], W_('minor', k), 'service', W_('service', k), 'track', W_('track', k), ['path', 'footway', 'cycleway', 'pedestrian', 'steps'], W_('path', k),
+    W_(fallback, k)];
   const e = ['interpolate', ['exponential', 1.6], ['zoom']];
   RZ.forEach((z, k) => e.push(z, byClass(k)));
   return e;
@@ -102,12 +104,19 @@ function tintMap() {
   for (const l of map.getStyle().layers) {
     const id = l.id, src = l['source-layer'] || '';
     if (l.type === 'background') set(id, 'background-color', '#050b18');
-    else if (l.type === 'fill') set(id, 'fill-color', /water/.test(id) ? '#081a36' : /building/.test(id) ? '#0e1a30' : '#071022');
-    else if (l.type === 'line') {
+    else if (l.type === 'fill') {
+      set(id, 'fill-color', /water/.test(id) ? '#081a36' : /building/.test(id) ? '#0b1528' : '#071022');
+      if (/building/.test(id)) { set(id, 'fill-translate', [0, 0]); set(id, 'fill-outline-color', '#0b1528'); set(id, 'fill-opacity', ['interpolate', ['linear'], ['zoom'], 14, 0, 15.5, 0.7]); } // flat and quiet
+    } else if (l.type === 'line') {
       const isRoad = src === 'transportation' || /road|street|highway|motorway|trunk|primary|secondary|tertiary|minor|service|tunnel|bridge|link|path|track/.test(id);
+      if (/rail/.test(id)) { set(id, 'line-color', '#141c2c'); set(id, 'line-width', ['interpolate', ['linear'], ['zoom'], 13, 0.5, 18, 2, 21, 4]); continue; } // railways: a faint thin line, never a street
+      if (/path|foot|cycle|ped|step|track/.test(id)) { set(id, 'line-color', '#121c30'); set(id, 'line-opacity', 0.8); continue; } // footpaths: faint, so streets read clearly
       if (/water|river|stream|canal/.test(id) || src === 'waterway') set(id, 'line-color', '#0d2650');
       else if (/boundary|admin/.test(id) || src === 'boundary') set(id, 'line-opacity', 0);
-      else if (isRoad && /case|casing|outline/.test(id)) set(id, 'line-opacity', 0); // no outlines: every street is one flat colour
+      else if (isRoad && /case|casing|outline/.test(id)) {                  // a fine lighter edge on every street: bends ahead read clearly
+        set(id, 'line-color', ROAD_EDGE); set(id, 'line-opacity', 1); set(id, 'line-width', roadWidth(roadGuess(id), 1.2));
+        setL(id, 'line-join', 'round'); setL(id, 'line-cap', 'round');
+      }
       else if (isRoad) {
         set(id, 'line-color', ROAD);
         set(id, 'line-width', roadWidth(roadGuess(id)));        // wide motorways down to narrow lanes
@@ -174,7 +183,7 @@ function say(text, opts = {}) {
 }
 
 /* ---------- state ---------- */
-let pos = null, speedMs = 0, heading = null, lastFix = null, sim = null;
+let rawSpeed = 0, pos = null, speedMs = 0, heading = null, lastFix = null, sim = null;
 let limit = null, roadName = '', overSince = 0, lastOverWarn = 0;
 let nav = null; // {route, dest, k, said, off, lastReroute, s}
 
@@ -188,18 +197,50 @@ function onFix(lat, lon, spd, hdg, acc, fromSim) {
     if (spd == null || isNaN(spd) || spd < 0) spd = dt > 0.3 ? d / dt : speedMs;
     if ((hdg == null || isNaN(hdg) || spd < 1.5) && d > 6) hdg = C.bearing(lastFix.p, p);
   }
+  rawSpeed = spd == null || isNaN(spd) ? 0 : spd;
   speedMs = spd == null || isNaN(spd) ? 0 : speedMs * 0.3 + spd * 0.7;
   if (hdg != null && !isNaN(hdg) && speedMs > 1) heading = hdg;
   if (!lastFix || C.dist(lastFix.p, p) > 3 || now - lastFix.t > 3000) lastFix = { p, t: now };
   pos = p;
   if (!fromSim) store.set('lastPos', p);
-  if (map && !meMarker) meMarker = new maplibregl.Marker({ element: el('me', meHTML), rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat([lon, lat]).addTo(map); // stands upright facing you, still turns with your heading
+  if (map && !meMarker) meMarker = new maplibregl.Marker({ element: el('me', meHTML), rotationAlignment: 'map', pitchAlignment: 'viewport', subpixelPositioning: true }).setLngLat([lon, lat]).addTo(map); // stands upright facing you, still turns with your heading
   glideTo(p);
   updateSpeed();
   roadTick();
   maybeFetchLimit();
   if (nav) navTick(acc); else { renderIdle(); freeCornerTick(); }
   updateAhead();
+  updateTrack();
+}
+/* the road you're on, as a line the arrow can ride along: your route, or (free driving) your street ahead */
+let trk = null;            // { line, s, t }: the latest fix projected onto that line
+function navLine() { return nav ? (nav.route._disp || (nav.route._disp = C.polyline(C.smoothLine(nav.route.pts)))) : null; } // same curve as the drawn route
+function updateTrack() {
+  const line = nav ? navLine() : freeRoad ? (freeRoad.line || (freeRoad.line = C.polyline(C.smoothLine(freeRoad.pts)))) : null;
+  if (!line || !pos || line.total < 5) { trk = null; return; }
+  const sn = C.snap(line, pos), now = performance.now();
+  // turning off the line (e.g. at a junction while free driving): let go straight away instead of riding on past it
+  const turning = heading != null && speedMs > 2.5 && Math.abs(angDelta(C.tangentAt(line, sn.s, 8), heading)) > (nav ? 50 : 35);
+  if (!(sn.d < (nav ? 30 : 22) && (!nav || !nav.off)) || turning) { trk = null; return; }
+  // along-the-road Kalman filter: position from the fix (a few metres of noise), speed from the phone (accurate).
+  // The arrow follows this estimate, so GPS jitter along the road doesn't make it surge and slow down.
+  const z = sn.s, zv = Math.max(0, rawSpeed);
+  if (!trk || !trk.kf) { trk = { line, s: z, t: now, kf: { s: z, v: zv, P: [[16, 0], [0, 1]] } }; return; }
+  const kf = trk.kf, dt = Math.min(5, (now - trk.t) / 1000);
+  let s = kf.s + kf.v * dt;
+  if (trk.line !== line) { const sn2 = C.snap(line, C.pointAt(trk.line, s), true); if (sn2.d < 20) s = sn2.s; else { trk = { line, s: z, t: now, kf: { s: z, v: zv, P: [[16, 0], [0, 1]] } }; return; } }
+  const q = 1.5, P = kf.P, d2 = dt * dt;
+  let p00 = P[0][0] + dt * (P[0][1] + P[1][0]) + d2 * P[1][1] + q * d2 * d2 / 4, p01 = P[0][1] + dt * P[1][1] + q * d2 * dt / 2, p11 = P[1][1] + q * d2;
+  const r0 = 3.5 * 3.5, r1 = 0.5 * 0.5;                                  // fix ~3.5 m, speed ~0.5 m/s
+  // update with z = [s, v], H = I
+  const S00 = p00 + r0, S01 = p01, S11 = p11 + r1, det = S00 * S11 - S01 * S01;
+  const i00 = S11 / det, i01 = -S01 / det, i11 = S00 / det;
+  const K00 = p00 * i00 + p01 * i01, K01 = p00 * i01 + p01 * i11, K10 = p01 * i00 + p11 * i01, K11 = p01 * i01 + p11 * i11;
+  const e0 = z - s, e1 = zv - kf.v;
+  kf.s = s + K00 * e0 + K01 * e1; kf.v = Math.max(0, kf.v + K10 * e0 + K11 * e1);
+  const n00 = (1 - K00) * p00 - K01 * p01, n01 = (1 - K00) * p01 - K01 * p11, n11 = -K10 * p01 + (1 - K11) * p11;
+  kf.P = [[n00, n01], [n01, n11]];
+  trk = { line, s: kf.s, t: now, kf };
 }
 // tilt only when zoomed in: fully tilted from zoom 16.5, flat top-down view by zoom 14
 const FLAT_Z = 16.7, TILT_Z = 17.5; // ~500 m across a phone screen at zoom 16.7
@@ -227,6 +268,7 @@ function moveMap(force) {
 }
 /* smooth follow camera: between GPS fixes the arrow keeps moving along your heading at your speed (prediction),
    eases toward each new fix, and the map follows it every frame. All smoothing is time-based, so it's the same on any phone. */
+let dispS = null, dispV = 0, dispLine = null, onTrack = 0;
 let userZooming = false, touching = false, disp = null, dispH = null, fix = null, raf = 0, lastFrame = 0, camZ = null, camP = null, camTop = null, camB = null, fitAdj = 0;
 let roadAhead = null; // { route, s, t, twist, cpts } refreshed on every GPS fix
 function updateAhead() {
@@ -265,14 +307,40 @@ function kick() { if (!raf) raf = requestAnimationFrame(frame); }
 function frame(now) {
   raf = 0;
   if (!map || !fix) return;
-  const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 1 / 60;
+  const dt = lastFrame ? Math.min(0.25, (now - lastFrame) / 1000) : 1 / 60; // real elapsed time, so a slow or skipped frame never makes the arrow fall behind
   lastFrame = now;
-  const age = Math.min(1.5, (now - fix.t) / 1000);                       // predict at most 1.5 s past the last fix
-  const tgt = [fix.p[0] + fix.vLat * age, fix.p[1] + fix.vLon * age];
-  if (C.dist(disp, tgt) > 80) disp = tgt.slice();                         // big jump (first fix, new route, sim restart): snap
-  else { const a = ease(dt, 0.25); disp = [disp[0] + (tgt[0] - disp[0]) * a, disp[1] + (tgt[1] - disp[1]) * a]; }
-  let busy = (age < 1.5 && (fix.vLat || fix.vLon)) || C.dist(disp, tgt) > 0.3;
-  if (heading != null && speedMs > 1.5) {                                // hold the heading when crawling, where GPS direction is noise
+  let busy = false, tgtH = null;
+  if (trk) {
+    // on a road: the arrow moves along the road line at your speed and is gently corrected toward each fix,
+    // so it stays exactly on the street and follows its curves between GPS updates
+    const L = trk.line;
+    if (dispLine !== L) { const sn = disp ? C.snap(L, disp, true) : null; dispS = sn && sn.d < 15 ? sn.s : null; dispLine = L; }
+    const kv = trk.kf ? trk.kf.v : speedMs, age = Math.min(nav ? 2 : 1.2, (now - trk.t) / 1000), sPred = trk.s + kv * age;
+    if (dispS == null || Math.abs(sPred - dispS) > 40) { dispS = sPred; dispV = kv; }
+    else {
+      const vt = Math.max(0, kv + Math.max(-3, Math.min(3, (sPred - dispS) / 1.2))); // catch up / fall back gently
+      dispV += (vt - dispV) * ease(dt, 0.35); dispS += dispV * dt;
+    }
+    const v = dispV;
+    dispS = Math.max(0, Math.min(L.total, dispS));
+    const p = C.pointAt(L, dispS);
+    onTrack = Math.min(1, onTrack + dt / 0.5);                              // lock on over half a second (no jump)
+    const k = onTrack >= 1 && C.dist(disp, p) < 1.5 ? 1 : ease(dt, 0.25);       // any bigger change glides over, never jumps
+    disp = disp ? [disp[0] + (p[0] - disp[0]) * k, disp[1] + (p[1] - disp[1]) * k] : p.slice();
+    tgtH = C.tangentAt(L, dispS, 7);
+    busy = v > 0 || onTrack < 1 || C.dist(disp, p) > 0.05;
+  } else {
+    onTrack = 0; dispLine = null; dispS = null;
+    const age = Math.min(1.5, (now - fix.t) / 1000);                       // predict at most 1.5 s past the last fix
+    const tgt = [fix.p[0] + fix.vLat * age, fix.p[1] + fix.vLon * age];
+    if (C.dist(disp, tgt) > 80) disp = tgt.slice();                         // big jump (first fix, new route, sim restart): snap
+    else { const a2 = ease(dt, 0.25); disp = [disp[0] + (tgt[0] - disp[0]) * a2, disp[1] + (tgt[1] - disp[1]) * a2]; }
+    busy = (age < 1.5 && (fix.vLat || fix.vLon)) || C.dist(disp, tgt) > 0.3;
+  }
+  if (tgtH != null) {                                                       // on a road: point along it
+    if (dispH == null) dispH = tgtH;
+    const d = angDelta(dispH, tgtH); dispH = (dispH + d * ease(dt, 0.15) + 360) % 360; if (Math.abs(d) > 0.2) busy = true;
+  } else if (heading != null && speedMs > 1.5) {                           // hold the heading when crawling, where GPS direction is noise
     if (dispH == null) dispH = heading;
     const d = angDelta(dispH, heading);
     if (Math.abs(d) > 0.2) { dispH = (dispH + d * ease(dt, 0.45) + 360) % 360; busy = true; } else dispH = heading;
@@ -281,7 +349,14 @@ function frame(now) {
   if (follow && !userZooming && !touching && now > camBusyUntil) {
     // anticipate: aim the camera at a point down the road, so it starts turning before you reach the bend
     let tb = dispH;
-    if (roadAhead && speedMs > 3 && dispH != null) {
+    if (trk && dispS != null && dispH != null) {
+      const L = trk.line, look = Math.max(25, Math.min(120, speedMs * 2.5));  // ~2.5 s of road ahead
+      if (dispS + 10 < L.total) {
+        // turn into bends a little early (max 12 degrees ahead of the arrow): the arrow keeps pointing up the screen
+        const lb = C.bearing(disp, C.pointAt(L, Math.min(L.total, dispS + look)));
+        tb = (dispH + Math.max(-12, Math.min(12, angDelta(dispH, lb) * 0.55)) + 360) % 360;
+      }
+    } else if (roadAhead && speedMs > 3 && dispH != null) {
       const sNow = roadAhead.s + speedMs * Math.min(1.5, (now - roadAhead.t) / 1000);
       const look = Math.max(60, Math.min(220, speedMs * 5));       // ~5 s of road ahead
       if (sNow + look < roadAhead.route.total) {
@@ -289,7 +364,7 @@ function frame(now) {
         if (Math.abs(angDelta(dispH, lb)) < 80) tb = (dispH + angDelta(dispH, lb) * 0.9 + 360) % 360; // mostly the road ahead, a bit of your heading
       }
     }
-    if (tb != null) { if (camB == null) camB = tb; const d = angDelta(camB, tb); camB = (camB + d * ease(dt, 0.5) + 360) % 360; if (Math.abs(d) > 0.2) busy = true; }
+    if (tb != null) { if (camB == null) camB = tb; const d = angDelta(camB, tb); camB = (camB + d * ease(dt, 0.4) + 360) % 360; if (Math.abs(d) > 0.2) busy = true; }
     // sharp corner coming: ease the zoom out until the whole corner fits, then ease back in afterwards
     const fit = cornerOnScreen();
     if (fit > 0) { fitAdj = Math.max(-1.0, fitAdj - 0.5 * dt); busy = true; }
@@ -301,6 +376,7 @@ function frame(now) {
     camZ += (c.zoom - camZ) * az; camP += (c.pitch - camP) * az; camTop += (c.top - camTop) * az;
     if (Math.abs(c.zoom - camZ) > 0.01 || Math.abs(c.pitch - camP) > 0.1 || Math.abs(c.top - camTop) > 1) busy = true;
     map.jumpTo({ center: [disp[1], disp[0]], zoom: camZ, bearing: c.tilt && camB != null ? camB : 0, pitch: camP, padding: { top: camTop, bottom: c.bottom, left: 0, right: 0 } });
+    if (map.redraw) map.redraw();                                         // draw the map now, in the same frame as the arrow (no wobble between them)
   }
   if (busy || now <= camBusyUntil) kick(); else lastFrame = 0;          // stop drawing when nothing is moving (saves battery)
 }
