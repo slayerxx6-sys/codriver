@@ -11,7 +11,7 @@ const store = {
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 
 /* ---------- settings ---------- */
-const S = Object.assign({ voiceURI: '', voice: true, units: 'kmh', tol: 3, wake: true, tilt: true, car: '', fuel: 'petrol', route: 'fastest', noHwy: false, noToll: false, noFerry: false, corners: true, rec: true }, store.get('settings', {}));
+const S = Object.assign({ voiceURI: '', voice: true, units: 'kmh', tol: 3, wake: true, tilt: true, car: '', fuel: 'petrol', route: 'fastest', noHwy: false, noToll: false, noFerry: false, corners: true, cstyle: 'normal', rec: true }, store.get('settings', {}));
 const save = () => store.set('settings', S);
 
 /* ---------- spoken guidance (plain, no companion) ---------- */
@@ -45,13 +45,13 @@ function initMap() {
     map.addSource('route-alt', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     const lay = { 'line-cap': 'round', 'line-join': 'round' }, w = (a, b) => ['interpolate', ['exponential', 1.5], ['zoom'], 10, a, 17, b, 20, b * 3];
     map.addLayer({ id: 'route-alt', type: 'line', source: 'route-alt', layout: lay, paint: { 'line-color': '#4b525c', 'line-width': w(3, 9) } });
-    map.addLayer({ id: 'route-glow', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#2f7bff', 'line-width': w(14, 44), 'line-blur': w(8, 22), 'line-opacity': 0.55 } });
-    map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#2f7bff', 'line-width': w(5, 16) } });
-    map.addLayer({ id: 'route-core', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#8ec2ff', 'line-width': w(1.5, 4), 'line-opacity': 0.85 } });
+    map.addLayer({ id: 'route-glow', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#2f7bff', 'line-width': w(16, 54), 'line-blur': w(9, 26), 'line-opacity': 0.55 } });
+    map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#2f7bff', 'line-width': w(6, 21) } });
+    map.addLayer({ id: 'route-core', type: 'line', source: 'route', layout: lay, paint: { 'line-color': '#8ec2ff', 'line-width': w(1.8, 5), 'line-opacity': 0.85 } });
     map.addSource('brake', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addSource('corner', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    map.addLayer({ id: 'brake-zone', type: 'line', source: 'brake', layout: lay, paint: { 'line-color': '#ffb020', 'line-width': w(5, 16), 'line-opacity': 0.95 } });
-    map.addLayer({ id: 'corner-zone', type: 'line', source: 'corner', layout: lay, paint: { 'line-color': '#ff3b4a', 'line-width': w(5, 16), 'line-opacity': 0.95 } });
+    map.addLayer({ id: 'brake-zone', type: 'line', source: 'brake', layout: lay, paint: { 'line-color': '#ffb020', 'line-width': w(6, 21), 'line-opacity': 0.95 } });
+    map.addLayer({ id: 'corner-zone', type: 'line', source: 'corner', layout: lay, paint: { 'line-color': '#ff3b4a', 'line-width': w(6, 21), 'line-opacity': 0.95 } });
     mapReady = true;
     if (pendingLine) setLine(pendingLine[0], pendingLine[1]);
   });
@@ -76,8 +76,8 @@ function initMap() {
 }
 const ROAD = '#24375c'; // one colour for every street
 // road width in pixels by road class (OpenMapTiles 'class'), growing smoothly with zoom
-const RW = { motorway: [2, 9, 30, 80, 210], trunk: [1.8, 8, 26, 70, 185], primary: [1.6, 7, 22, 60, 160], secondary: [1.3, 6, 18, 48, 130],
-  tertiary: [1, 5, 15, 40, 108], minor: [0.6, 3, 10, 26, 70], service: [0.3, 1.6, 6, 16, 42], track: [0.2, 0.9, 3, 8, 22], path: [0.2, 0.8, 2.5, 7, 18] };
+const RW = { motorway: [2, 10, 42, 112, 294], trunk: [1.8, 9, 36, 98, 260], primary: [1.6, 8, 31, 84, 224], secondary: [1.3, 7, 25, 67, 182],
+  tertiary: [1, 6, 21, 56, 151], minor: [0.6, 3.6, 14, 36, 98], service: [0.3, 1.9, 8.4, 22, 59], track: [0.2, 1, 4.2, 11, 31], path: [0.2, 0.9, 3.5, 10, 25] };
 const RZ = [12, 15, 17, 19, 21];
 function roadWidth(fallback) { // fallback: which size to use when the map data has no class
   const byClass = k => ['match', ['get', 'class'],
@@ -190,10 +190,10 @@ const pitchFor = (z, full) => z >= TILT_Z ? full : z <= FLAT_Z ? 0 : full * (z -
 let zoomAdj = 0, autoZoom = 17.5; // pinch zoom is remembered on top of the automatic speed-based zoom
 function camTarget() {
   const kmh = speedMs * 3.6, tilt = S.tilt;
-  autoZoom = kmh < 25 ? 19.4 : kmh < 50 ? 19 : kmh < 80 ? 18.6 : 18; // very close-in, steeply tilted: the road ahead fills the screen
+  autoZoom = kmh < 25 ? 19.8 : kmh < 50 ? 19.5 : kmh < 80 ? 19.1 : 18.6; // very close-in, steeply tilted: the road ahead fills the screen
   const fast = Math.min(1, kmh / 100);                                   // look further down the road the faster you go
   const wind = roadAhead ? Math.min(1, Math.max(0, (roadAhead.twist - 60) / 420)) : 0; // 0 = straight, 1 = very winding
-  const zoom = Math.max(10, Math.min(21, autoZoom + zoomAdj - 1.1 * wind + fitAdj)); // winding: pull out to show the next few bends
+  const zoom = Math.max(10, Math.min(21, autoZoom + zoomAdj - 0.5 * wind + fitAdj)); // winding: pull out to show the next few bends
   return { zoom,
     pitch: tilt ? pitchFor(zoom, 68 - 9 * wind) : 0,                                     // straight: flatter, longer view; winding: more overhead to read the shape
     tilt, top: tilt ? Math.round(window.innerHeight * (0.30 + 0.08 * fast + 0.04 * (1 - wind))) : 0, bottom: tilt ? 0 : 160 };
@@ -214,7 +214,7 @@ let userZooming = false, touching = false, disp = null, dispH = null, fix = null
 let roadAhead = null; // { route, s, t, twist, cpts } refreshed on every GPS fix
 function updateAhead() {
   let route = null, s = 0, list = [];
-  if (nav) { route = nav.route; s = nav.s; list = nav.corners && nav.corners.length ? nav.corners : (nav.camCorners || (nav.camCorners = C.corners(nav.route))); }
+  if (nav) { route = nav.route; s = nav.s; list = nav.corners && nav.corners.length ? nav.corners : (nav.camCorners || (nav.camCorners = C.corners(nav.route, { style: S.cstyle }))); }
   else if (freeAhead) { route = freeAhead.route; list = freeAhead.list; }
   if (!route) { roadAhead = null; return; }
   const span = Math.min(600, route.total - s);
@@ -275,7 +275,7 @@ function frame(now) {
     if (tb != null) { if (camB == null) camB = tb; const d = angDelta(camB, tb); camB = (camB + d * ease(dt, 0.5) + 360) % 360; if (Math.abs(d) > 0.2) busy = true; }
     // sharp corner coming: ease the zoom out until the whole corner fits, then ease back in afterwards
     const fit = cornerOnScreen();
-    if (fit > 0) { fitAdj = Math.max(-2.5, fitAdj - 0.7 * dt); busy = true; }
+    if (fit > 0) { fitAdj = Math.max(-1.0, fitAdj - 0.5 * dt); busy = true; }
     else if (fit < 0 && fitAdj < 0) { fitAdj = Math.min(0, fitAdj + 0.3 * dt); busy = true; }
     const c = camTarget(), az = ease(dt, 1.0);
     if (camZ == null) camZ = map.getZoom();
@@ -474,7 +474,7 @@ $('rsInfo').onclick = e => {
 };
 function startNav(route, dest, quiet, noTick) {
   pendingRoute = null;
-  nav = { route, dest, k: 1, said: {}, off: 0, lastReroute: 0, s: 0, evade: !!dest.evade, corners: S.corners ? C.corners(route) : [], cornerSaid: new Set() };
+  nav = { route, dest, k: 1, said: {}, off: 0, lastReroute: 0, s: 0, evade: !!dest.evade, corners: S.corners ? C.corners(route, { style: S.cstyle }) : [], cornerSaid: new Set() };
   document.body.classList.toggle('evade', nav.evade);
   setLine(route.pts, null); setDest(dest);
   follow = true; $('recenter').classList.remove('on');
@@ -780,7 +780,7 @@ function freeCornerTick() {
   const ll = pts.map(p => [p[1], p[0]]);
   const route = C.buildRoute({ geometry: { coordinates: ll }, duration: 0, distance: len,
     legs: [{ steps: [{ name: '', maneuver: { type: 'depart', location: ll[0] } }, { name: '', maneuver: { type: 'arrive', location: ll[ll.length - 1] } }] }] });
-  const list = C.corners(route);
+  const list = C.corners(route, { style: S.cstyle });
   freeAhead = { route, list };
   if (!S.corners || !list.length) { clearCorner(); return; }
   cornerCore(0, route, list, { has: c => freeSaid.some(p => C.dist(p, C.pointAt(route, c.sApex)) < 120), add: c => { freeSaid.push(C.pointAt(route, c.sApex)); if (freeSaid.length > 100) freeSaid.shift(); } }, c => c);
@@ -792,13 +792,15 @@ function cornerCore(s, route, list, said, keyOf) {
   const capMs = limit ? limit.kmh / 3.6 : Infinity;                // never advise above the posted limit
   const vAdv = Math.min(c.v, capMs), v0 = speedMs;
   const toCorner = Math.max(0, c.sStart - s);
-  const bd = C.brakeDistance(v0, vAdv), bStart = c.sStart - bd;
+  const decel = S.cstyle === 'spirited' ? 3.5 : S.cstyle === 'relaxed' ? 2.2 : 2.8;  // how hard you'd brake before a corner
+  const bd = C.brakeDistance(v0, vAdv, decel, S.cstyle === 'spirited' ? 0.8 : 1.0), bStart = c.sStart - bd;
   const need = v0 > vAdv + 1.4;                                   // more than ~5 km/h over the corner speed
   const show = toCorner < Math.max(600, bd + v0 * 4) || s >= c.sStart;
   if (!show) { clearCorner(); return; }
   const adv = Math.max(5, Math.round(toUnit(vAdv * 3.6) / 5) * 5), d = C.fmtDist(toCorner, S.units);
   $('cornerV').textContent = adv;
-  $('cornerD').textContent = s >= c.sStart || toCorner < 20 ? 'now' : `${d.n} ${d.u}`;
+  const tag = c.hairpin ? 'hairpin' : c.shape === 'tightens' ? 'tightens' : '';
+  $('cornerD').textContent = (s >= c.sStart || toCorner < 20 ? 'now' : `${d.n} ${d.u}`) + (tag ? ' \u00b7 ' + tag : '');
   $('corner').classList.add('on');
   $('corner').classList.toggle('hot', need);
   $('corner').classList.toggle('left', c.dir === 'left');
@@ -806,12 +808,13 @@ function cornerCore(s, route, list, said, keyOf) {
   const key = `${Math.round(Math.max(s, bStart) / 5)}|${Math.round(c.sApex)}|${need}|${route.total | 0}`;
   if (key !== cornerShown) {
     cornerShown = key;
-    setCornerLines(need && bStart < c.sStart ? C.slice(route, Math.max(s, bStart), c.sStart) : null, C.slice(route, Math.max(s, c.sStart), c.sEnd));
+    const b0 = Math.max(s, bStart);                                  // brake zone only while it's still ahead of you
+    setCornerLines(need && b0 < c.sStart - 3 ? C.slice(route, b0, c.sStart) : null, s < c.sEnd - 3 ? C.slice(route, Math.max(s, c.sStart), c.sEnd) : null);
   }
   const id = keyOf(c);
-  if (need && s >= bStart - v0 * 2 && !said.has(id)) {
+  if (need && s >= bStart - v0 * 3 && s < c.sStart && !said.has(id)) { // a few seconds before you need to brake
     said.add(id);
-    say(`Corner ahead, slow to ${adv}.`, { urgent: true });
+    say(`${C.cornerWords(c)}, slow to ${adv}.`, { urgent: true });
   }
 }
 
@@ -889,6 +892,7 @@ function syncSettings() {
   syncRoutePill();
   $('tVoice').classList.toggle('on', S.voice); $('tWake').classList.toggle('on', S.wake); $('tRec').classList.toggle('on', S.rec); $('t3d').classList.toggle('on', S.tilt);
   document.querySelectorAll('#unitSeg button').forEach(b => b.classList.toggle('on', b.dataset.u === S.units));
+  document.querySelectorAll('#cstyleSeg button').forEach(b => b.classList.toggle('on', b.dataset.c === S.cstyle));
   document.querySelectorAll('#tolSeg button').forEach(b => b.classList.toggle('on', +b.dataset.t === +S.tol));
   document.querySelectorAll('#fuelSeg button').forEach(b => b.classList.toggle('on', b.dataset.f === S.fuel));
   $('voicePick').value = S.voiceURI;
@@ -896,7 +900,8 @@ function syncSettings() {
 }
 $('prefSeg').onclick = e => { const b = e.target.closest('[data-r]'); if (b) { S.route = b.dataset.r; save(); syncSettings(); } };
 $('tHwy').onclick = () => { S.noHwy = !S.noHwy; save(); syncSettings(); };
-$('tCorner').onclick = () => { S.corners = !S.corners; save(); syncSettings(); if (nav) { nav.corners = S.corners ? C.corners(nav.route) : []; if (!S.corners) clearCorner(); } };
+$('tCorner').onclick = () => { S.corners = !S.corners; save(); syncSettings(); if (nav) { nav.corners = S.corners ? C.corners(nav.route, { style: S.cstyle }) : []; if (!S.corners) clearCorner(); } };
+$('cstyleSeg').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; S.cstyle = b.dataset.c; save(); syncSettings(); if (nav && S.corners) { nav.corners = C.corners(nav.route, { style: S.cstyle }); nav.camCorners = null; cornerShown = ''; } };
 $('tToll').onclick = () => { S.noToll = !S.noToll; save(); syncSettings(); };
 $('tFerry').onclick = () => { S.noFerry = !S.noFerry; save(); syncSettings(); };
 $('voicePick').onchange = () => { S.voiceURI = $('voicePick').value; save(); say(`In 300 metres, turn left.`, { force: true }); };
