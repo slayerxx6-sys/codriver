@@ -709,13 +709,13 @@ $('recTest').onclick = async () => {
   const out = $('recDiag'), b = $('recTest'); b.disabled = true;
   const ok = await Rec.start().catch(e => { out.textContent = 'Couldn\u2019t start at \u201c' + (Rec.diag().step || '?') + '\u201d: ' + (e && e.message); return false; });
   if (!ok) { b.disabled = false; return; }
-  for (let i = 5; i > 0; i--) { out.textContent = 'Recording test\u2026 ' + i; await new Promise(r => setTimeout(r, 1000)); }
+  for (let i = 8; i > 0; i--) { out.textContent = 'Recording test\u2026 ' + i; await new Promise(r => setTimeout(r, 1000)); }
   const id = await Rec.stop(); const d = Rec.diag();
   const L = [
     'Rear camera: ' + (d.rear ? 'OK' : 'NO' + (d.rearError ? ' (' + d.rearError + ')' : '')),
     'Front camera: ' + (d.front ? 'OK' : 'NO' + (d.frontError ? ' (' + d.frontError + ')' : '')),
     'Sound: ' + (d.sound ? 'OK' : 'NO' + (d.micError ? ' (' + d.micError + ')' : '')),
-    'Format: ' + (d.type || '?'),
+    'Format: ' + (d.type || '?') + (d.tried && d.tried.length ? '  (tried: ' + d.tried.join(', ') + ')' : ''),
     'Video data: ' + (d.chunks || 0) + ' parts, ' + Math.round((d.bytes || 0) / 1e3) + ' KB',
     'Stored in app: ' + (d.dbError ? 'NO (' + d.dbError + ') \u2013 kept in memory instead' : (d.stored || 0) + ' parts OK'),
     d.error ? 'Recorder error: ' + d.error : '',

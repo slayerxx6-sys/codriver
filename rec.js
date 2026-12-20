@@ -51,10 +51,12 @@ function download(blob, name) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-function pickType() {
-  const types = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
-  for (const t of types) if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) return t;
-  return '';
+// formats to try, most reliable first; if one gives no video data the next is tried
+function formats() {
+  const ok = t => { try { return MediaRecorder.isTypeSupported(t); } catch (e) { return false; } };
+  const list = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4;codecs=avc1,mp4a', 'video/mp4'].filter(ok).map(t => ({ t, audio: true }));
+  list.push({ t: '', audio: true }, { t: ok('video/webm') ? 'video/webm' : '', audio: false }); // browser default, then without sound
+  return list;
 }
 const extOf = t => t.startsWith('video/mp4') ? 'mp4' : 'webm';
 async function cam(facing, audio) {
@@ -207,36 +209,57 @@ window.Recorder = function (getState, ui) {
     const audio = await openCams();
     step('Starting recorder…');
     canvas = document.createElement('canvas'); ctx = canvas.getContext('2d');
+    // kept in the page (invisible): some Android phones don't produce video frames from a canvas that isn't
+    canvas.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1';
+    document.body.appendChild(canvas);
     if (rear) await new Promise(r => { if (rear.readyState >= 1) r(); else { rear.onloadedmetadata = r; setTimeout(r, 1500); } });
     size(); frame();
+    draw = setInterval(() => { try { size(); frame(); } catch (e) {} }, 1000 / 24); // draw before recording so frames are flowing
     const out = canvas.captureStream(24);
-    if (audio) out.addTrack(audio);
-    type = pickType();
-    try { rec = new MediaRecorder(out, type ? { mimeType: type, videoBitsPerSecond: 2500000 } : { videoBitsPerSecond: 2500000 }); }
-    catch (e) { rec = new MediaRecorder(out); }
-    type = rec.mimeType || type || 'video/webm'; D.type = type;
-    const my = sid; mem = []; memSid = my;
-    rec.onerror = e => { D.error = (e.error && (e.error.name + ': ' + e.error.message)) || 'recorder error'; ui.toast('Recording problem: ' + D.error); };
-    rec.ondataavailable = e => { if (e.data && e.data.size) { bytes += e.data.size; D.chunks = (D.chunks || 0) + 1; D.bytes = bytes; mem.push(e.data);
-      putChunk(my, e.data).then(() => { D.stored = (D.stored || 0) + 1; }).catch(err => { D.dbError = String(err && (err.name || err.message) || err); }); } };
-    rec.start(1000);
-    await meta().catch(e => { D.dbError = e.message; });
+    const my = sid; mem = []; memSid = my; D.tried = [];
+    const fmts = formats();
+    const begin = i => {
+      const f = fmts[i], s = new MediaStream(out.getVideoTracks());
+      if (f.audio && audio) s.addTrack(audio);
+      let r;
+      try { r = new MediaRecorder(s, f.t ? { mimeType: f.t, videoBitsPerSecond: 2500000 } : { videoBitsPerSecond: 2500000 }); }
+      catch (e) { D.tried.push((f.t || 'default') + ': ' + e.name); return i + 1 < fmts.length ? begin(i + 1) : null; }
+      type = r.mimeType || f.t || 'video/webm'; D.type = type + (f.audio && audio ? '' : ' (no sound)');
+      r.onerror = e => { D.error = (e.error && (e.error.name + ': ' + e.error.message)) || 'recorder error'; };
+      r.ondataavailable = e => { if (rec !== r && !r.__stopping) return; if (e.data && e.data.size) { bytes += e.data.size; D.chunks = (D.chunks || 0) + 1; D.bytes = bytes; mem.push(e.data);
+        putChunk(my, e.data).then(() => { D.stored = (D.stored || 0) + 1; }).catch(err => { D.dbError = String(err && (err.name || err.message) || err); }); } };
+      try { r.start(1000); } catch (e) { D.tried.push(type + ': ' + e.name); return i + 1 < fmts.length ? begin(i + 1) : null; }
+      rec = r;
+      // watchdog: no video data after 4 s means this format doesn't work on this phone, try the next one
+      setTimeout(() => {
+        if (rec !== r || bytes > 0) return;
+        D.tried.push(type + ': no data');
+        try { r.ondataavailable = null; r.stop(); } catch (e) {}
+        if (i + 1 < fmts.length) { step('Trying another video format\u2026'); begin(i + 1); }
+        else { D.error = 'this phone gave no video data in any format'; ui.toast('Recording isn\u2019t working on this phone'); }
+      }, 4000);
+      return r;
+    };
+    if (!begin(0)) { clearInterval(draw); draw = null; ui.state('off'); D.error = 'no video format works on this phone'; return false; }
+    meta().catch(e => { D.dbError = e.message; });
     step('Recording');
-    draw = setInterval(() => { try { size(); frame(); } catch (e) {} }, 1000 / 24);
     ui.state('on', { rear: !!rear, front: !!front, sound: !!audio });
     return true;
   }
 
   async function stop() {
     if (!rec) return null;
-    const r = rec, id = sid; rec = null; clearInterval(draw); draw = null;
+    const r = rec, id = sid; r.__stopping = true; rec = null;
     ui.state('saving');
-    step('Finishing video…');
-    await new Promise(res => { r.onstop = res; setTimeout(res, 4000); try { r.stop(); } catch (e) { res(); } });
-    streams.forEach(s => s.getTracks().forEach(t => t.stop())); streams = []; rear = front = mic = null;
-    await new Promise(res => setTimeout(res, 400)); // let the last chunk land in storage
-    await meta({ done: true }).catch(() => {});
-    sid = null; ui.state('off');
+    try {
+      step('Finishing video\u2026');
+      await new Promise(res => { r.onstop = res; setTimeout(res, 3000); try { r.stop(); } catch (e) { res(); } });
+      clearInterval(draw); draw = null;
+      streams.forEach(s => s.getTracks().forEach(t => t.stop())); streams = []; rear = front = mic = null;
+      if (canvas && canvas.parentNode) canvas.remove();
+      await new Promise(res => setTimeout(res, 400)); // let the last chunk land in storage
+      await meta({ done: true }).catch(() => {});
+    } finally { sid = null; ui.state('off'); }
     return id;
   }
 
